@@ -156,6 +156,16 @@ function AdminHierarchy({ token, onNavigate }) {
   const treeData = useMemo(() => {
     if (!graph) return null;
     const q = search.trim().toLowerCase();
+    const terms = q ? q.split(/\s+/).filter(Boolean) : [];
+    const matchesAll = (parts) => {
+      if (terms.length === 0) return true;
+      const hay = parts.filter(Boolean).join(" ").toLowerCase();
+      return terms.every((t) => hay.includes(t));
+    };
+
+    const orgById = new Map((graph.organizations || []).map((o) => [o.id, o]));
+    const instById = new Map((graph.institutions || []).map((i) => [i.id, i]));
+    const colById = new Map((graph.colleges || []).map((c) => [c.id, c]));
 
     const offeringsByProg = new Map();
     (graph.offerings || []).forEach((off) => {
@@ -179,34 +189,41 @@ function AdminHierarchy({ token, onNavigate }) {
 
     const progsByCollege = new Map();
     (graph.programmes || []).forEach((p) => {
+      const col = colById.get(p.collegeId);
+      const inst = col ? instById.get(col.institutionId) : null;
+      const org = inst ? orgById.get(inst.organizationId) : null;
+      const progCtx = [org?.code, org?.name, inst?.code, inst?.name, col?.code, col?.name, p.code, p.name];
+
       const offs = (offeringsByProg.get(p.id) || []).map((o) => {
         const allocs = allocsByKey.get(`${o.programmeId}:${o.subjectId}:${o.academicYear}:${o.semester}`) || [];
         return { ...o, allocations: allocs };
       });
-      const matchesProg =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.code.toLowerCase().includes(q);
-      const matchingOffs = q
-        ? offs.filter(
-            (o) =>
-              o.subjectName.toLowerCase().includes(q) ||
-              o.subjectCode.toLowerCase().includes(q) ||
-              String(o.semester).includes(q) ||
-              o.allocations.some(
-                (al) =>
-                  al.teacherName.toLowerCase().includes(q) ||
-                  al.teacherSapId.toLowerCase().includes(q)
-              )
-          )
+      const matchesProg = matchesAll(progCtx);
+      const matchingOffs = terms.length > 0
+        ? offs
+            .map((o) => {
+              const offCtx = [...progCtx, o.subjectCode, o.subjectName, `sem ${o.semester}`, o.academicYear];
+              const matchingAllocs = o.allocations.filter((al) =>
+                matchesAll([...offCtx, al.teacherName, al.teacherSapId, `div ${al.division}`, al.batch, al.type])
+              );
+              if (matchingAllocs.length > 0) {
+                return { ...o, allocations: matchingAllocs };
+              }
+              if (matchesAll(offCtx)) {
+                return o;
+              }
+              return null;
+            })
+            .filter(Boolean)
         : offs;
-      const keptOffs = matchesProg ? offs : matchingOffs;
-      if (q && !matchesProg && keptOffs.length === 0) return;
+
+      const keptOffs = matchesProg && matchingOffs.length === 0 && offs.length === 0 ? offs : matchingOffs;
+      if (terms.length > 0 && !matchesProg && keptOffs.length === 0) return;
       if (yearFilter && offs.length === 0) return;
 
       const enrichedProg = {
         ...p,
-        offerings: keptOffs,
+        offerings: terms.length > 0 ? matchingOffs : offs,
         groups: groupsByProg.get(p.id) || [],
       };
       if (!progsByCollege.has(p.collegeId)) progsByCollege.set(p.collegeId, []);
@@ -215,10 +232,11 @@ function AdminHierarchy({ token, onNavigate }) {
 
     const collegesByInst = new Map();
     (graph.colleges || []).forEach((c) => {
+      const inst = instById.get(c.institutionId);
+      const org = inst ? orgById.get(inst.organizationId) : null;
       const progs = progsByCollege.get(c.id) || [];
-      const matchesCol =
-        !q || c.name.toLowerCase().includes(q) || c.code.toLowerCase().includes(q);
-      if ((q || yearFilter) && progs.length === 0 && !matchesCol) return;
+      const matchesCol = matchesAll([org?.code, org?.name, inst?.code, inst?.name, c.code, c.name]);
+      if ((terms.length > 0 || yearFilter) && progs.length === 0 && !matchesCol) return;
       if (yearFilter && progs.length === 0) return;
 
       const enrichedCol = {
@@ -232,10 +250,10 @@ function AdminHierarchy({ token, onNavigate }) {
 
     const instsByOrg = new Map();
     (graph.institutions || []).forEach((inst) => {
+      const org = orgById.get(inst.organizationId);
       const cols = collegesByInst.get(inst.id) || [];
-      const matchesInst =
-        !q || inst.name.toLowerCase().includes(q) || inst.code.toLowerCase().includes(q);
-      if ((q || yearFilter) && cols.length === 0 && !matchesInst) return;
+      const matchesInst = matchesAll([org?.code, org?.name, inst.code, inst.name]);
+      if ((terms.length > 0 || yearFilter) && cols.length === 0 && !matchesInst) return;
       if (yearFilter && cols.length === 0) return;
 
       const enrichedInst = {
@@ -252,9 +270,8 @@ function AdminHierarchy({ token, onNavigate }) {
       .filter((o) => !orgFilter || o.id === orgFilter)
       .map((org) => {
         const insts = instsByOrg.get(org.id) || [];
-        const matchesOrg =
-          !q || org.name.toLowerCase().includes(q) || org.code.toLowerCase().includes(q);
-        if ((q || yearFilter) && insts.length === 0 && !matchesOrg) return null;
+        const matchesOrg = matchesAll([org.code, org.name]);
+        if ((terms.length > 0 || yearFilter) && insts.length === 0 && !matchesOrg) return null;
         if (yearFilter && insts.length === 0) return null;
         return {
           ...org,
@@ -456,7 +473,7 @@ function AdminHierarchy({ token, onNavigate }) {
                     {yearFilter ? `Academic Year ${yearFilter}` : "Academic Year 2026–2027"}
                   </button>
                   <span className="hg-pill">
-                    {yearFilter ? `AY ${yearFilter}` : "All Years"}
+                    {yearFilter ? `AY ${yearFilter}` : "AY 2026-27"}
                   </span>
                 </div>
 
