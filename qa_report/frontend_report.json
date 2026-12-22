@@ -1,0 +1,90 @@
+{
+  "generatedAt": "2026-12-22T04:24:00Z",
+  "auditor": "frontend-auditor",
+  "round": 2,
+  "previousRunSummary": {
+    "buildStatus": "pass (127ms, 38 modules)",
+    "lintStatus": "fail (29 errors, 4 warnings = 33 problems)",
+    "checks": { "pass": 1, "fail": 8, "warn": 6 },
+    "bugs": { "total": 34, "critical": 1, "high": 8, "medium": 16, "low": 9 }
+  },
+  "resolvedFromRound1": {
+    "fixedBugs": 34,
+    "remainingOpenBugs": 0,
+    "note": "All 34 Round 1 frontend bugs resolved (including AdminGraph.jsx:1128 { cause: moveErr } and Backend/routes/admin.js cap=1000/hasMore/sanitizeUser/academicYear sync landed at #28). Minor non-bug observation: App.jsx:233,235 still passes unused onNavigate prop to AdminGraph/AdminPage (harmless)."
+  },
+  "buildStatus": {
+    "command": "npm.cmd run build",
+    "cwd": "C:\\Users\\ronit.doshi\\Projects\\SVKM\\Frontend",
+    "exitCode": 0,
+    "status": "pass",
+    "duration": "124ms",
+    "viteVersion": "8.4.4",
+    "modulesTransformed": 38,
+    "bundle": [
+      { "asset": "dist/index.html", "size": "0.74 kB", "gzip": "0.47 kB" },
+      { "asset": "dist/assets/index-DNQcXkY7.css", "size": "52.33 kB", "gzip": "8.73 kB" },
+      { "asset": "dist/assets/index-D7t8v4o0.js", "size": "365.41 kB", "gzip": "99.05 kB" }
+    ],
+    "warnings": [],
+    "errors": []
+  },
+  "lintStatus": {
+    "command": "npm.cmd run lint",
+    "cwd": "C:\\Users\\ronit.doshi\\Projects\\SVKM\\Frontend",
+    "exitCode": 0,
+    "status": "pass",
+    "totalProblems": 0,
+    "errorCount": 0,
+    "warningCount": 0,
+    "byRule": {}
+  },
+  "lintIssues": [],
+  "checks": [
+    { "id": "FE-01", "area": "Build", "test": "Production Vite build (npm.cmd run build)", "status": "pass", "evidence": "Exit 0 in 124ms; 38 modules transformed; dist/assets/index-D7t8v4o0.js (365.41 kB) and index-DNQcXkY7.css (52.33 kB)." },
+    { "id": "FE-02", "area": "Lint", "test": "ESLint static check (npm.cmd run lint)", "status": "pass", "evidence": "Exit 0 with 0 errors and 0 warnings (down from 29 errors, 4 warnings = 33 problems in Round 1)." },
+    { "id": "FE-03", "area": "Code Quality", "test": "Duplicate helper audit in AdminPage.jsx", "status": "pass", "evidence": "Only 1 definition of getAllItemFields remains (line 136, used at lines 533, 1003, 1102). All 11 duplicate copies, unused renderDetails, and dead hidden <nav> removed." },
+    { "id": "FE-04", "area": "API Contract", "test": "Frontend fetch URL/method/payload/response audit vs updated Backend routes & models", "status": "pass", "evidence": "Aligned with #17 ResetPassword resetToken, #18 schema contracts (Theory batch:null, Lab batch required, Programme collegeId+hodId required), and #28 admin.js updates (cap 1000, hasMore pagination metadata, sanitizeUser, academicYear sync)." },
+    { "id": "FE-05", "area": "QM Hierarchy", "test": "AdminGraph Organization -> Institution -> College -> Programme -> Offering -> Teacher -> Group flow", "status": "pass", "evidence": "Load error renders alert+Retry (never blank page), 'Saved & synced!' preserved via derived selectedNode useMemo, full faculty list loaded for required hodId, collegeId required & selectable, college.institutionId selectable, dual-save Promise.allSettled reports exact/partial errors." },
+    { "id": "FE-06", "area": "QM Hierarchy", "test": "AdminPage Organizations/Institutions/Colleges CRUD & overview grid", "status": "pass", "evidence": "12-column .admin-overview-banner grid with 6/3/2 responsive breakpoints (no stranded ICA chip); refreshAll() updates overview counts after mutations; lookups load includeDeleted=true." },
+    { "id": "FE-07", "area": "Admin CRUD", "test": "AdminPage List/Grid views, Attendance records[] & batch:null, modal errors", "status": "pass", "evidence": "Attendance create/edit supports records[] picker, datetime-local + auto-hours, batch:null for Theory / required for Lab. Validation errors render inside modal via modalError. Search operates on rendered field values." },
+    { "id": "FE-08", "area": "ICA Flow", "test": "IcaPage Faculty, Student & Admin flows + r.ok handling", "status": "pass", "evidence": "Explicit role branching (faculty / student / admin / fallback). Admin calls GET /api/admin/ica?limit=200 (never /api/student/ica 403). All 4 fetches check r.ok + safe JSON parse. Zero hooks/deps warnings." },
+    { "id": "FE-09", "area": "Routing & Auth", "test": "App.jsx route guards, redirects, ResetPassword history, token resilience", "status": "pass", "evidence": "Token removed only on 401/403 (transient 5xx/network shows Retry/Sign Out card). Unauth protected routes redirect to /login; /reset-password wired to history; non-admin /admin* redirects to homePath; unknown paths render 404 card; index.html title is 'SVKM Academic Portal' with inline SVG favicon." },
+    { "id": "FE-10", "area": "Theme Coverage", "test": "Dark/light CSS vars, hardcoded colors, and WCAG contrast", "status": "pass", "evidence": "Zero undefined var(--*) references. AdminGraph.css:342 lineage tree no longer hardcodes #ffffff. Contrast verified: light --on-accent/#0057d2 = 6.38:1, dark #0f1c2e/#6bc0ff = 8.65:1 (hover 6.70:1), dark --border-strong #5b7691 = 3.63:1 on page / 3.23:1 on card, Present #fff/#15803d = 5.02:1, Absent #fff/#dc2626 = 4.83:1." },
+    { "id": "FE-11", "area": "CSS Isolation", "test": "Global CSS collisions and self-contained component styles", "status": "pass", "evidence": "Zero duplicate top-level class collisions across CSS files (.legend-row renamed to .chart-legend-row in Charts.*). AdminGraph.css defines scoped .graph-page utility classes; IcaPage uses shared .app-alert/.app-action-btn from index.css." },
+    { "id": "FE-12", "area": "Responsive Layout", "test": "Mobile/tablet media queries and overflow prevention", "status": "pass", "evidence": "13 @media queries across AppShell.css (720px), AdminGraph.css (900px), AdminPage.css (1280/720/480px), FacultyDashboard.css (640px), IcaPage.css (640px), LoginPage.css (480px), StudentDashboard.css (1024/680px). AppShell topbar wraps cleanly on 390px." },
+    { "id": "FE-13", "area": "Accessibility", "test": "Button types, form labels, ARIA semantics", "status": "pass", "evidence": "Static audit reports 0 buttons missing type= and 0 selects missing labels/aria-label. StudentDashboard uses role='tab'/aria-selected; AppShell uses aria-current='page'; LoginPage/ResetPassword add noValidate, role='status', aria-live, autoComplete." },
+    { "id": "FE-14", "area": "Error Handling", "test": "res.ok checks and non-JSON error body resilience", "status": "pass", "evidence": "Safe res.json().catch(() => ({})) and explicit res.ok checks verified across App.jsx, LoginPage.jsx, ResetPassword.jsx, ProfilePage.jsx, FacultyDashboard.jsx, StudentDashboard.jsx, IcaPage.jsx, AdminPage.jsx, and AdminGraph.jsx." },
+    { "id": "FE-15", "area": "React Hygiene", "test": "Unused props/vars and hook stability", "status": "pass", "evidence": "Zero no-unused-vars, zero react-hooks/set-state-in-effect, and zero react-hooks/exhaustive-deps issues across the entire Frontend. Note: App.jsx still passes unused onNavigate prop to AdminGraph/AdminPage (harmless)." }
+  ],
+  "apiContractMatrix": [
+    { "frontendFile": "src/pages/LoginPage.jsx:34,55", "method": "GET", "url": "/api/auth/captcha", "backendRoute": "routes/auth.js:81", "payloadMatch": "n/a", "responseMatch": "match ({ captchaToken, question })", "errorHandling": "pass (res.ok + safe JSON + captchaError fallback UI)" },
+    { "frontendFile": "src/pages/LoginPage.jsx:102", "method": "POST", "url": "/api/auth/login", "backendRoute": "routes/auth.js:99", "payloadMatch": "match ({ sapId, password, captchaToken, captchaAnswer })", "responseMatch": "match ({ token, user })", "errorHandling": "pass (res.ok + safe JSON + auto-refresh captcha)" },
+    { "frontendFile": "src/pages/ResetPassword.jsx:42", "method": "POST", "url": "/api/auth/forgot-password", "backendRoute": "routes/auth.js:187", "payloadMatch": "match ({ email })", "responseMatch": "match (generic 200 message, expiresInSeconds, optional devOtp)", "errorHandling": "pass (res.ok + safe JSON; handles 503 mailer unavailable)" },
+    { "frontendFile": "src/pages/ResetPassword.jsx:84", "method": "POST", "url": "/api/auth/verify-otp", "backendRoute": "routes/auth.js:239", "payloadMatch": "match ({ email, otp })", "responseMatch": "match ({ message, resetToken, expiresInSeconds: 300 })", "errorHandling": "pass (res.ok + safe JSON + checks resetToken present)" },
+    { "frontendFile": "src/pages/ResetPassword.jsx:131", "method": "POST", "url": "/api/auth/reset-password", "backendRoute": "routes/auth.js (updated #17)", "payloadMatch": "match ({ email, resetToken, newPassword, confirmPassword })", "responseMatch": "match ({ message })", "errorHandling": "pass (res.ok + safe JSON + pre-submit resetToken guard)" },
+    { "frontendFile": "src/App.jsx:62", "method": "GET", "url": "/api/auth/me", "backendRoute": "routes/auth.js (requireAuth)", "payloadMatch": "Bearer token header", "responseMatch": "match ({ user })", "errorHandling": "pass (clears token only on 401/403; Retry card on 5xx/network)" },
+    { "frontendFile": "src/pages/ProfilePage.jsx:23", "method": "GET", "url": "/api/auth/profile", "backendRoute": "routes/auth.js (requireAuth)", "payloadMatch": "Bearer token header", "responseMatch": "match ({ user, academicRecord })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/FacultyDashboard.jsx:88,102", "method": "GET", "url": "/api/faculty/defaulters", "backendRoute": "routes/faculty.js", "payloadMatch": "Bearer token header", "responseMatch": "match ({ defaulters })", "errorHandling": "pass (silent background refresh + safe JSON)" },
+    { "frontendFile": "src/pages/FacultyDashboard.jsx:116", "method": "GET", "url": "/api/faculty/allocations", "backendRoute": "routes/faculty.js", "payloadMatch": "Bearer token header", "responseMatch": "match ({ programmes })", "errorHandling": "pass (top-level error shown even if 0 programmes)" },
+    { "frontendFile": "src/pages/FacultyDashboard.jsx:190,227", "method": "GET", "url": "/api/faculty/roster?allocationId=...", "backendRoute": "routes/faculty.js", "payloadMatch": "match (encodeURIComponent; Theory batch null/'ALL' handled)", "responseMatch": "match ({ students })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/FacultyDashboard.jsx:193,233", "method": "GET", "url": "/api/faculty/attendance?allocationId=...", "backendRoute": "routes/faculty.js", "payloadMatch": "match (encodeURIComponent)", "responseMatch": "match ({ sessions })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/FacultyDashboard.jsx:349", "method": "POST", "url": "/api/faculty/attendance", "backendRoute": "routes/faculty.js", "payloadMatch": "match ({ allocationId, startTime, endTime, isExtra, records })", "responseMatch": "match ({ session })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/FacultyDashboard.jsx:384", "method": "PATCH", "url": "/api/faculty/attendance/:sessionId/student", "backendRoute": "routes/faculty.js", "payloadMatch": "match ({ studentId, isPresent })", "responseMatch": "match ({ session })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/IcaPage.jsx:44", "method": "GET", "url": "/api/faculty/allocations", "backendRoute": "routes/faculty.js", "payloadMatch": "Bearer token header", "responseMatch": "match (flatMaps programmes[].allocations)", "errorHandling": "pass (res.ok + safe JSON + memoized authHeaders)" },
+    { "frontendFile": "src/pages/IcaPage.jsx:81", "method": "GET", "url": "/api/faculty/ica?allocationId=...&examType=...", "backendRoute": "routes/faculty.js", "payloadMatch": "match (encoded query params)", "responseMatch": "match ({ maxMarks, students })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/IcaPage.jsx:231", "method": "POST", "url": "/api/faculty/ica/bulk", "backendRoute": "routes/faculty.js", "payloadMatch": "match ({ allocationId, examType, maxMarks, records })", "responseMatch": "match ({ message, count })", "errorHandling": "pass (res.ok + safe JSON + pre-submit validation)" },
+    { "frontendFile": "src/pages/StudentDashboard.jsx:66", "method": "GET", "url": "/api/student/dashboard", "backendRoute": "routes/student.js", "payloadMatch": "Bearer token header", "responseMatch": "match ({ programme, academicRecord, overallAttendance, subjects })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/StudentDashboard.jsx:100", "method": "GET", "url": "/api/student/attendance-details", "backendRoute": "routes/student.js", "payloadMatch": "match (filters client-side)", "responseMatch": "match ({ records })", "errorHandling": "pass (separate detailsError + Retry; Overview stays intact)" },
+    { "frontendFile": "src/pages/IcaPage.jsx:112", "method": "GET", "url": "/api/student/ica", "backendRoute": "routes/student.js:299+", "payloadMatch": "match (student-only; admin no longer calls this)", "responseMatch": "match ({ records })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/IcaPage.jsx:139", "method": "GET", "url": "/api/admin/ica?limit=200", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "match (admin read-only overview)", "responseMatch": "match ({ items, total, page, limit, hasMore })", "errorHandling": "pass (res.ok + safe JSON)" },
+    { "frontendFile": "src/pages/AdminPage.jsx:468", "method": "GET", "url": "/api/admin/overview", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "Bearer token header", "responseMatch": "match ({ counts } for 12 collections)", "errorHandling": "pass (refreshed after every mutation)" },
+    { "frontendFile": "src/pages/AdminPage.jsx:462-781", "method": "GET/POST/PATCH/DELETE/POST:restore", "url": "/api/admin/* (12 collections)", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "match (batch:null/required hodId+collegeId/records[]; cap 1000 & sanitizeUser active)", "responseMatch": "match ({ items, total, page, limit, hasMore } / { item })", "errorHandling": "pass (apiCall safe JSON + modalError inside open modals)" },
+    { "frontendFile": "src/pages/AdminPage.jsx:807", "method": "POST", "url": "/api/admin/academic-records/move-student", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "match ({ recordId, division, batch, semester, academicYear, programmeId, status })", "responseMatch": "match ({ item, syncedEnrollments })", "errorHandling": "pass (modalError)" },
+    { "frontendFile": "src/pages/AdminPage.jsx:840", "method": "POST", "url": "/api/admin/allocations/:id/reassign", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "match ({ teacherId, syncSessions })", "responseMatch": "match ({ item, syncedSessions })", "errorHandling": "pass (modalError)" },
+    { "frontendFile": "src/pages/AdminGraph.jsx:290", "method": "GET", "url": "/api/admin/graph", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "Bearer token header", "responseMatch": "match (academicYear+semester aware matching)", "errorHandling": "pass (alert + Retry card; never blank screen)" },
+    { "frontendFile": "src/pages/AdminGraph.jsx:291", "method": "GET", "url": "/api/admin/users?role=faculty&limit=500", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "match (loads full faculty list for required HOD select)", "responseMatch": "match ({ items })", "errorHandling": "pass (Promise.allSettled)" },
+    { "frontendFile": "src/pages/AdminGraph.jsx:967-1109", "method": "PATCH / POST", "url": "/api/admin/organizations|institutions|colleges|programmes|subjects|offerings|users|move-student", "backendRoute": "routes/admin.js (#28)", "payloadMatch": "match (all parent FKs & required fields enforced)", "responseMatch": "match", "errorHandling": "pass (safe JSON, partial-save reporting, `{ cause: moveErr }`)" }
+  ],
+  "bugs": []
+}

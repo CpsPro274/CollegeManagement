@@ -1,0 +1,1711 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SVKM Academic Portal — Full-Stack QA Report</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --bg-surface: #ffffff;
+      --bg-subtle: #eef2f7;
+      --bg-code: #f1f5f9;
+      --text: #111c2d;
+      --text-muted: #4a5c73;
+      --text-soft: #64748b;
+      --border: #d7e0ea;
+      --border-strong: #b8c6d8;
+      --accent: #0057d2;
+      --accent-hover: #0043a8;
+      --accent-soft: #e8f2ff;
+      --on-accent: #ffffff;
+      --pass: #0f7642;
+      --pass-bg: #e7f6ee;
+      --pass-border: #b6e3cb;
+      --fail: #b42318;
+      --fail-bg: #fef0ee;
+      --fail-border: #f8c4be;
+      --warn: #a15c07;
+      --warn-bg: #fef7e6;
+      --warn-border: #f5d896;
+      --crit: #912018;
+      --crit-bg: #fee4e2;
+      --crit-border: #f9b4ae;
+      --high: #b54708;
+      --high-bg: #fffaeb;
+      --high-border: #fec84b;
+      --med: #175cd3;
+      --med-bg: #eff8ff;
+      --med-border: #b2ddff;
+      --low: #475467;
+      --low-bg: #f2f4f7;
+      --low-border: #d0d5dd;
+      --blocked-perm: #6941c6;
+      --blocked-perm-bg: #f4f3ff;
+      --blocked-perm-border: #d9d6fe;
+      --blocked-cap: #344054;
+      --blocked-cap-bg: #eef2f6;
+      --blocked-cap-border: #cdd5df;
+      --shadow: 0 1px 2px rgba(17, 28, 45, 0.05), 0 4px 12px rgba(17, 28, 45, 0.04);
+      --radius: 12px;
+      --radius-sm: 8px;
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", monospace;
+      --sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    }
+
+    :root[data-theme="dark"] {
+      --bg: #0b1420;
+      --bg-surface: #121f31;
+      --bg-subtle: #18283e;
+      --bg-code: #0d1726;
+      --text: #eaf1f8;
+      --text-muted: #a6b7ca;
+      --text-soft: #8196ae;
+      --border: #253852;
+      --border-strong: #3c5474;
+      --accent: #6bc0ff;
+      --accent-hover: #8fd0ff;
+      --accent-soft: #16304d;
+      --on-accent: #0b1420;
+      --pass: #6ce9a6;
+      --pass-bg: rgba(18, 183, 106, 0.16);
+      --pass-border: rgba(108, 233, 166, 0.35);
+      --fail: #fda29b;
+      --fail-bg: rgba(240, 68, 56, 0.16);
+      --fail-border: rgba(253, 162, 155, 0.35);
+      --warn: #fec84b;
+      --warn-bg: rgba(247, 144, 9, 0.16);
+      --warn-border: rgba(254, 200, 75, 0.35);
+      --crit: #fda29b;
+      --crit-bg: rgba(217, 45, 32, 0.24);
+      --crit-border: rgba(253, 162, 155, 0.45);
+      --high: #fdb022;
+      --high-bg: rgba(247, 144, 9, 0.16);
+      --high-border: rgba(253, 176, 34, 0.4);
+      --med: #84caff;
+      --med-bg: rgba(46, 144, 250, 0.16);
+      --med-border: rgba(132, 202, 255, 0.38);
+      --low: #c3cfde;
+      --low-bg: rgba(148, 163, 184, 0.14);
+      --low-border: rgba(148, 163, 184, 0.32);
+      --blocked-perm: #c4b5fd;
+      --blocked-perm-bg: rgba(124, 58, 237, 0.2);
+      --blocked-perm-border: rgba(196, 181, 253, 0.38);
+      --blocked-cap: #cbd5e1;
+      --blocked-cap-bg: rgba(100, 116, 139, 0.2);
+      --blocked-cap-border: rgba(203, 213, 225, 0.32);
+      --shadow: 0 1px 2px rgba(0, 0, 0, 0.28), 0 6px 18px rgba(0, 0, 0, 0.22);
+    }
+
+    *, *::before, *::after { box-sizing: border-box; }
+    html { scroll-behavior: smooth; }
+    body {
+      margin: 0;
+      font-family: var(--sans);
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      font-size: 14px;
+    }
+
+    a { color: var(--accent); text-decoration: none; }
+    a:hover { text-decoration: underline; }
+    code, pre { font-family: var(--mono); }
+
+    .topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      background: var(--bg-surface);
+      border-bottom: 1px solid var(--border);
+      backdrop-filter: blur(8px);
+    }
+    .topbar-inner {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+    }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .brand-badge {
+      width: 34px;
+      height: 34px;
+      border-radius: 9px;
+      background: var(--accent);
+      color: var(--on-accent);
+      display: grid;
+      place-items: center;
+      font-weight: 800;
+      font-size: 13px;
+      letter-spacing: 0.04em;
+      flex-shrink: 0;
+    }
+    .brand h1 {
+      margin: 0;
+      font-size: 15px;
+      line-height: 1.25;
+      font-weight: 700;
+    }
+    .brand .subtitle {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+    .nav-links {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    .nav-links a {
+      padding: 5px 10px;
+      border-radius: 7px;
+      color: var(--text-muted);
+      font-size: 12.5px;
+      font-weight: 600;
+      text-decoration: none;
+    }
+    .nav-links a:hover { background: var(--bg-subtle); color: var(--text); }
+    .theme-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-subtle);
+      color: var(--text);
+      border-radius: 999px;
+      padding: 6px 12px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      font-family: inherit;
+    }
+    .theme-btn:hover { border-color: var(--accent); }
+    .theme-btn:focus-visible, button:focus-visible, input:focus-visible, select:focus-visible, a:focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    main {
+      max-width: 1360px;
+      margin: 0 auto;
+      padding: 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 22px;
+    }
+
+    .section {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      box-shadow: var(--shadow);
+      padding: 20px;
+    }
+    .section-head {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+    .section-head h2 {
+      margin: 0;
+      font-size: 17px;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+    .section-head p {
+      margin: 3px 0 0;
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    .notice-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+      gap: 12px;
+    }
+    .notice {
+      border-radius: var(--radius-sm);
+      padding: 12px 14px;
+      border: 1px solid var(--border);
+      font-size: 12.8px;
+    }
+    .notice strong { display: block; margin-bottom: 4px; font-size: 13px; }
+    .notice.perm { background: var(--blocked-perm-bg); border-color: var(--blocked-perm-border); }
+    .notice.cap { background: var(--blocked-cap-bg); border-color: var(--blocked-cap-border); }
+    .notice.danger { background: var(--fail-bg); border-color: var(--fail-border); }
+    .notice.ok { background: var(--pass-bg); border-color: var(--pass-border); }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(175px, 1fr));
+      gap: 12px;
+    }
+    .kpi {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 15px 16px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .kpi .label { font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-muted); }
+    .kpi .value { font-size: 28px; font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; }
+    .kpi .sub { font-size: 12px; color: var(--text-soft); }
+    .kpi.is-pass .value { color: var(--pass); }
+    .kpi.is-fail .value { color: var(--fail); }
+    .kpi.is-crit .value { color: var(--crit); }
+    .kpi.is-warn .value { color: var(--warn); }
+    .kpi.is-accent .value { color: var(--accent); }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(360px, 1fr));
+      gap: 16px;
+    }
+    .chart-card {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 16px;
+      background: var(--bg-subtle);
+    }
+    .chart-card h3 { margin: 0 0 10px; font-size: 14px; font-weight: 700; }
+    .donut-wrap {
+      display: flex;
+      align-items: center;
+      gap: 18px;
+      flex-wrap: wrap;
+      justify-content: center;
+    }
+    .legend {
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      min-width: 190px;
+      font-size: 12.5px;
+    }
+    .legend-item {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+    .legend-left { display: flex; align-items: center; gap: 8px; }
+    .swatch { width: 11px; height: 11px; border-radius: 3px; flex-shrink: 0; }
+    .suite-bars { display: flex; flex-direction: column; gap: 12px; margin-top: 8px; }
+    .suite-row-head { display: flex; justify-content: space-between; font-size: 12.5px; font-weight: 600; margin-bottom: 5px; }
+    .stacked-track {
+      display: flex;
+      height: 16px;
+      border-radius: 999px;
+      overflow: hidden;
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+    }
+    .stacked-seg { height: 100%; transition: opacity 0.15s; }
+    .stacked-seg:hover { opacity: 0.85; }
+
+    .svg-scroll { overflow-x: auto; padding-bottom: 6px; }
+    .svg-scroll svg { display: block; max-width: 100%; height: auto; }
+
+    .db-grid {
+      display: grid;
+      grid-template-columns: 1.45fr 1fr;
+      gap: 16px;
+    }
+    .trunc-bar {
+      position: relative;
+      height: 12px;
+      border-radius: 999px;
+      background: var(--fail-bg);
+      border: 1px solid var(--fail-border);
+      overflow: hidden;
+      min-width: 130px;
+    }
+    .trunc-bar.safe {
+      background: var(--pass-bg);
+      border-color: var(--pass-border);
+    }
+    .trunc-fill {
+      height: 100%;
+      background: var(--accent);
+      border-radius: 999px;
+    }
+    .trunc-bar.safe .trunc-fill { background: var(--pass); }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.03em;
+      border: 1px solid transparent;
+      white-space: nowrap;
+    }
+    .pill.pass { color: var(--pass); background: var(--pass-bg); border-color: var(--pass-border); }
+    .pill.fail { color: var(--fail); background: var(--fail-bg); border-color: var(--fail-border); }
+    .pill.warn { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); }
+    .pill.critical { color: var(--crit); background: var(--crit-bg); border-color: var(--crit-border); }
+    .pill.high { color: var(--high); background: var(--high-bg); border-color: var(--high-border); }
+    .pill.medium { color: var(--med); background: var(--med-bg); border-color: var(--med-border); }
+    .pill.low { color: var(--low); background: var(--low-bg); border-color: var(--low-border); }
+    .pill.blocked_by_permission_timeout { color: var(--blocked-perm); background: var(--blocked-perm-bg); border-color: var(--blocked-perm-border); }
+    .pill.blocked_by_captcha_gate { color: var(--blocked-cap); background: var(--blocked-cap-bg); border-color: var(--blocked-cap-border); }
+    .pill.info, .pill.agent { color: var(--accent); background: var(--accent-soft); border-color: var(--border-strong); }
+    .pill.overlap { color: var(--warn); background: var(--warn-bg); border-color: var(--warn-border); text-transform: none; }
+
+    .table-wrap { overflow-x: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+    table { width: 100%; border-collapse: collapse; font-size: 12.6px; text-align: left; }
+    th, td { padding: 9px 11px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th {
+      background: var(--bg-subtle);
+      font-weight: 700;
+      font-size: 11.5px;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: var(--text-muted);
+      position: sticky;
+      top: 0;
+    }
+    tr:last-child td { border-bottom: none; }
+    tbody tr:hover { background: var(--bg-subtle); }
+    .mono { font-family: var(--mono); font-size: 11.8px; word-break: break-word; }
+
+    .filter-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 14px;
+      padding: 12px;
+      background: var(--bg-subtle);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+    .filter-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .chip-btn {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text-muted);
+      border-radius: 999px;
+      padding: 4px 10px;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      font-family: inherit;
+    }
+    .chip-btn:hover { border-color: var(--accent); color: var(--text); }
+    .chip-btn.active { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+    .input, .select {
+      border: 1px solid var(--border-strong);
+      background: var(--bg-surface);
+      color: var(--text);
+      border-radius: 7px;
+      padding: 6px 10px;
+      font-size: 12.5px;
+      font-family: inherit;
+      min-width: 180px;
+    }
+    .input.grow { flex: 1 1 220px; }
+    .filter-count { margin-left: auto; font-size: 12px; font-weight: 600; color: var(--text-muted); }
+
+    .defect-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(380px, 1fr));
+      gap: 12px;
+    }
+    .defect-card {
+      border: 1px solid var(--border);
+      border-left: 4px solid var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 14px;
+      background: var(--bg-surface);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .defect-card.critical { border-left-color: #d92d20; }
+    .defect-card.high { border-left-color: #f79009; }
+    .defect-card.medium { border-left-color: #2e90fa; }
+    .defect-card.low { border-left-color: #98a2b3; }
+    .defect-top { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+    .defect-id { font-family: var(--mono); font-size: 11px; font-weight: 700; color: var(--text-soft); }
+    .defect-title { margin: 0; font-size: 14px; font-weight: 700; line-height: 1.35; }
+    .file-ref {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      background: var(--bg-code);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-family: var(--mono);
+      font-size: 11.4px;
+      color: var(--accent);
+      cursor: pointer;
+      max-width: 100%;
+      word-break: break-all;
+      text-align: left;
+    }
+    .file-ref:hover { border-color: var(--accent); }
+    .defect-detail { margin: 0; font-size: 12.6px; color: var(--text-muted); }
+    .defect-fix {
+      background: var(--pass-bg);
+      border: 1px solid var(--pass-border);
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 12.2px;
+    }
+    .defect-fix strong { color: var(--pass); }
+
+    .screen-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(240px, 1fr));
+      gap: 12px;
+      margin-bottom: 16px;
+    }
+    .screen-card {
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+      padding: 12px;
+      background: var(--bg-subtle);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .screen-card.clickable { border-style: solid; cursor: pointer; }
+    .screen-card.clickable:hover { border-color: var(--accent); }
+    .screen-thumb {
+      width: 100%;
+      height: 130px;
+      object-fit: cover;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+    }
+    .screen-placeholder {
+      height: 82px;
+      border-radius: 6px;
+      border: 1px dashed var(--border-strong);
+      background: var(--bg-surface);
+      display: grid;
+      place-items: center;
+      text-align: center;
+      padding: 8px;
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    .color-chip {
+      display: inline-block;
+      width: 13px;
+      height: 13px;
+      border-radius: 3px;
+      border: 1px solid var(--border-strong);
+      vertical-align: middle;
+      margin-right: 4px;
+    }
+
+    .details-box {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: var(--bg-subtle);
+      margin-top: 12px;
+    }
+    .details-box summary {
+      padding: 10px 14px;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .details-box .details-body { padding: 0 14px 14px; }
+
+    .mini-list { margin: 8px 0 0; padding-left: 18px; color: var(--text-muted); font-size: 12.6px; }
+    .mini-list li { margin-bottom: 5px; }
+
+    .lightbox {
+      position: fixed;
+      inset: 0;
+      background: rgba(5, 10, 18, 0.85);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 100;
+    }
+    .lightbox.open { display: flex; }
+    .lightbox-inner {
+      max-width: min(1160px, 95vw);
+      max-height: 92vh;
+      background: var(--bg-surface);
+      border-radius: var(--radius);
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      border: 1px solid var(--border);
+    }
+    .lightbox-inner img { max-width: 100%; max-height: 76vh; object-fit: contain; border-radius: 6px; }
+    .lightbox-foot { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 12.5px; color: var(--text-muted); }
+
+    .toast {
+      position: fixed;
+      right: 20px;
+      bottom: 20px;
+      background: var(--text);
+      color: var(--bg-surface);
+      padding: 8px 14px;
+      border-radius: 8px;
+      font-size: 12.5px;
+      font-weight: 600;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.18s, transform 0.18s;
+      pointer-events: none;
+      z-index: 90;
+    }
+    .toast.show { opacity: 1; transform: translateY(0); }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--text-muted);
+      border: 1px dashed var(--border-strong);
+      border-radius: var(--radius-sm);
+    }
+
+    footer {
+      max-width: 1360px;
+      margin: 0 auto 28px;
+      padding: 0 20px;
+      color: var(--text-soft);
+      font-size: 12px;
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 960px) {
+      .db-grid { grid-template-columns: 1fr; }
+      .charts-grid { grid-template-columns: 1fr; }
+      .defect-grid { grid-template-columns: 1fr; }
+    }
+    @media (max-width: 640px) {
+      main { padding: 12px; gap: 16px; }
+      .section { padding: 14px; }
+      .topbar-inner { padding: 10px 12px; }
+      .filter-count { margin-left: 0; width: 100%; }
+      .input, .select { min-width: 0; width: 100%; }
+    }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div class="brand">
+        <div class="brand-badge">SVKM</div>
+        <div>
+          <h1>SVKM Academic Portal — Full-Stack QA Report</h1>
+          <div class="subtitle">Consolidated audit of Backend, Database, Frontend Build/Lint, API Contracts &amp; Visual/CSS QA · 2026-12-22</div>
+        </div>
+      </div>
+      <nav class="nav-links" aria-label="Report sections">
+        <a href="#overview">Overview</a>
+        <a href="#charts">Charts</a>
+        <a href="#hierarchy">QM Hierarchy</a>
+        <a href="#db-integrity">DB Integrity</a>
+        <a href="#visual-coverage">Visual &amp; Contrast</a>
+        <a href="#build-lint">Build &amp; Lint</a>
+        <a href="#defects">Defects (77)</a>
+        <a href="#checks">Checks (81)</a>
+        <a href="#api-matrix">API Matrix (31)</a>
+      </nav>
+      <button type="button" class="theme-btn" id="themeToggle" aria-label="Toggle light or dark theme">
+        <span id="themeIcon" aria-hidden="true">🌙</span>
+        <span id="themeLabel">Dark</span>
+      </button>
+    </div>
+  </header>
+
+  <main>
+    <section class="section" id="overview">
+      <div class="section-head">
+        <div>
+          <h2>Executive Status &amp; Coverage Boundaries</h2>
+          <p>Source JSONs: <code>qa_report/api_report.json</code>, <code>qa_report/frontend_report.json</code>, <code>qa_report/visual_report.json</code>. Zero files modified in <code>Backend/</code> or <code>Frontend/</code>.</p>
+        </div>
+        <span class="pill fail">Release Readiness: Blocked (3 Critical · 20 High)</span>
+      </div>
+      <div class="notice-grid">
+        <div class="notice ok">
+          <strong>Completed Audits</strong>
+          Full static audit of all 12 Mongoose models, 4 Backend routes, middleware, mailer, server &amp; scripts; Frontend Vite production build (<strong>PASS, 127ms</strong>) &amp; ESLint (<strong>FAIL, 29 errors / 4 warnings</strong>); 31-entry API contract matrix; static visual/CSS/WCAG contrast/a11y audit.
+        </div>
+        <div class="notice perm">
+          <strong>Live Execution: blocked_by_permission_timeout</strong>
+          Backend live probes (<code>:5000</code>, <code>verifyApi.js</code>, live MongoDB read-only integrity check — <code>CHK-02/03/04</code>) and Visual QA live browser screenshot capture (<code>:5173</code>, 5 planned captures — <code>VIS-01..06</code>) hit a 60s shell permission timeout. No retry or workaround attempted.
+        </div>
+        <div class="notice cap">
+          <strong>Authenticated UI: blocked_by_captcha_gate</strong>
+          All 6 authenticated screens (<code>AdminGraph</code>, <code>AdminPage</code>, <code>FacultyDashboard</code>, <code>StudentDashboard</code>, <code>IcaPage</code>, <code>ProfilePage</code>) are guarded by login + math CAPTCHA. Per policy, no CAPTCHA was solved or bypassed and no tokens were injected.
+        </div>
+        <div class="notice danger">
+          <strong>Mutation Hazard Skipped: testQueries.js</strong>
+          <code>Backend/testQueries.js:358-375</code> tests duplicate attendance at <code>2026-12-16T03:30:00Z</code>, but <code>seed.js:397</code> seeds <code>2026-12-17T03:30:00Z</code>. Running it permanently mutates <code>attendance_sessions</code> with no cleanup — intentionally NOT executed.
+        </div>
+      </div>
+    </section>
+
+    <section class="kpi-grid" aria-label="Key QA metrics">
+      <div class="kpi is-accent">
+        <span class="label">Total Checks</span>
+        <span class="value">81</span>
+        <span class="sub">API 40 · Frontend 15 · Visual 26</span>
+      </div>
+      <div class="kpi is-pass">
+        <span class="label">Checks Passed</span>
+        <span class="value">11</span>
+        <span class="sub">13.6% pass · 24 warn · 12 blocked</span>
+      </div>
+      <div class="kpi is-fail">
+        <span class="label">Checks Failed</span>
+        <span class="value">34</span>
+        <span class="sub">42.0% of all checks</span>
+      </div>
+      <div class="kpi is-crit">
+        <span class="label">Critical / High Bugs</span>
+        <span class="value">3 / 20</span>
+        <span class="sub">77 total raw (3 cross-agent overlaps)</span>
+      </div>
+      <div class="kpi is-pass">
+        <span class="label">Frontend Build</span>
+        <span class="value">PASS</span>
+        <span class="sub">Vite 8.4.4 · 127ms · 38 modules</span>
+      </div>
+      <div class="kpi is-fail">
+        <span class="label">Frontend ESLint</span>
+        <span class="value">FAIL</span>
+        <span class="sub">29 errors · 4 warnings (33 total)</span>
+      </div>
+    </section>
+
+    <section class="section" id="charts">
+      <div class="section-head">
+        <div>
+          <h2>Analytics Breakdown</h2>
+          <p>Inline SVG distributions computed directly from the three agent JSON reports. Note: 3 findings overlap between <code>frontend-auditor</code> and <code>visual-qa</code> (<code>AppShell.css:8</code>, <code>index.html:7</code>, <code>LoginPage.jsx:18-20</code>).</p>
+        </div>
+      </div>
+      <div class="charts-grid">
+        <div class="chart-card">
+          <h3>Checks by Status (n = 81)</h3>
+          <div class="donut-wrap" id="statusDonut"></div>
+        </div>
+        <div class="chart-card">
+          <h3>Bugs by Severity &amp; Source (n = 77)</h3>
+          <div id="severityChart" class="svg-scroll"></div>
+        </div>
+      </div>
+      <div class="chart-card" style="margin-top: 16px;">
+        <h3>Suite-by-Suite Check Status</h3>
+        <div id="suiteBars" class="suite-bars"></div>
+        <p style="margin:10px 0 0;font-size:11.8px;color:var(--text-soft);">Note: In <code>api_report.json</code>, <code>CHK-02</code>, <code>CHK-03</code>, and <code>CHK-04</code> carry status <code>warn</code> while explicitly documenting live execution as <code>blocked_by_permission_timeout</code>.</p>
+      </div>
+    </section>
+
+    <section class="section" id="hierarchy">
+      <div class="section-head">
+        <div>
+          <h2>QM Organization Hierarchy &amp; Defect Hotspots</h2>
+          <p>Expected seeded topology from <code>Backend/seed.js</code> with verified schema/route risk points overlaid.</p>
+        </div>
+      </div>
+      <div class="svg-scroll">
+        <svg viewBox="0 0 1180 310" role="img" aria-label="QM Organization hierarchy diagram showing Organization to Ica with defect hotspots" xmlns="http://www.w3.org/2000/svg">
+          <defs>
+            <marker id="arrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto">
+              <path d="M0,0 L8,4 L0,8 Z" fill="#64748b"/>
+            </marker>
+          </defs>
+          <!-- Row 1: Organization -> Institution -> College -> Programme -->
+          <g font-family="ui-sans-serif, system-ui, sans-serif">
+            <!-- Organization -->
+            <rect x="20" y="24" width="210" height="84" rx="10" fill="var(--bg-subtle)" stroke="var(--accent)" stroke-width="2"/>
+            <text x="125" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent)">1. ORGANIZATION</text>
+            <text x="125" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">QM (1 doc)</text>
+            <text x="125" y="88" text-anchor="middle" font-size="10.5" fill="var(--fail)">! No write-time cascade delete</text>
+
+            <line x1="230" y1="66" x2="292" y2="66" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- Institution -->
+            <rect x="296" y="24" width="240" height="84" rx="10" fill="var(--bg-subtle)" stroke="var(--accent)" stroke-width="2"/>
+            <text x="416" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent)">2. INSTITUTION</text>
+            <text x="416" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">SVKM · NMIMS (2 docs)</text>
+            <text x="416" y="88" text-anchor="middle" font-size="10.5" fill="var(--warn)">! Ancestor soft-delete gaps</text>
+
+            <line x1="536" y1="66" x2="598" y2="66" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- College -->
+            <rect x="602" y="24" width="240" height="84" rx="10" fill="var(--bg-subtle)" stroke="var(--accent)" stroke-width="2"/>
+            <text x="722" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="var(--accent)">3. COLLEGE</text>
+            <text x="722" y="68" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">DJSCE · MPSTME (2 docs)</text>
+            <text x="722" y="88" text-anchor="middle" font-size="10.5" fill="var(--warn)">! No institutionId select in Graph</text>
+
+            <line x1="842" y1="66" x2="904" y2="66" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- Programme -->
+            <rect x="908" y="24" width="252" height="84" rx="10" fill="var(--fail-bg)" stroke="var(--fail)" stroke-width="2"/>
+            <text x="1034" y="48" text-anchor="middle" font-size="12" font-weight="800" fill="var(--fail)">4. PROGRAMME</text>
+            <text x="1034" y="68" text-anchor="middle" font-size="12.5" font-weight="700" fill="var(--text)">BTECH CS / IT / AI / DS (4)</text>
+            <text x="1034" y="88" text-anchor="middle" font-size="10.5" fill="var(--fail)">! collegeId optional; hodId:null bug</text>
+
+            <!-- Connector Row 1 -> Row 2 -->
+            <path d="M1034,108 L1034,142 L125,142 L125,168" fill="none" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- Row 2: SubjectOffering -> SubjectAllocation -> StudentEnrollment -> AttendanceSession -> Ica -->
+            <!-- SubjectOffering -->
+            <rect x="20" y="172" width="205" height="92" rx="10" fill="var(--bg-subtle)" stroke="var(--border-strong)" stroke-width="1.8"/>
+            <text x="122" y="196" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--text-muted)">5. SUBJECT OFFERING</text>
+            <text x="122" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">29 docs (28 active)</text>
+            <text x="122" y="236" text-anchor="middle" font-size="10.2" fill="var(--warn)">1 inactive: CS301 (2023)</text>
+            <text x="122" y="252" text-anchor="middle" font-size="10.2" fill="var(--warn)">restore forces isActive:true</text>
+
+            <line x1="225" y1="218" x2="255" y2="218" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- SubjectAllocation -->
+            <rect x="259" y="172" width="212" height="92" rx="10" fill="var(--warn-bg)" stroke="var(--warn)" stroke-width="1.8"/>
+            <text x="365" y="196" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--warn)">6. SUBJECT ALLOCATION</text>
+            <text x="365" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">116 docs</text>
+            <text x="365" y="236" text-anchor="middle" font-size="10.2" fill="var(--fail)">! UI defaults batch:'ALL'</text>
+            <text x="365" y="252" text-anchor="middle" font-size="10.2" fill="var(--warn)">reassign skips faculty check</text>
+
+            <line x1="471" y1="218" x2="501" y2="218" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- StudentEnrollment -->
+            <rect x="505" y="172" width="212" height="92" rx="10" fill="var(--fail-bg)" stroke="var(--fail)" stroke-width="1.8"/>
+            <text x="611" y="196" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--fail)">7. STUDENT ENROLLMENT</text>
+            <text x="611" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">2,520 docs (limit 300!)</text>
+            <text x="611" y="236" text-anchor="middle" font-size="10.2" fill="var(--fail)">! move-student corrupts batch</text>
+            <text x="611" y="252" text-anchor="middle" font-size="10.2" fill="var(--fail)">! 88.1% truncated in Admin</text>
+
+            <line x1="717" y1="218" x2="747" y2="218" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- AttendanceSession -->
+            <rect x="751" y="172" width="208" height="92" rx="10" fill="var(--fail-bg)" stroke="var(--fail)" stroke-width="1.8"/>
+            <text x="855" y="196" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--fail)">8. ATTENDANCE SESSION</text>
+            <text x="855" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">1,742 docs (limit 150!)</text>
+            <text x="855" y="236" text-anchor="middle" font-size="10.2" fill="var(--fail)">! Admin create omits records[]</text>
+            <text x="855" y="252" text-anchor="middle" font-size="10.2" fill="var(--fail)">! 91.4% truncated; null crash</text>
+
+            <line x1="959" y1="218" x2="989" y2="218" stroke="#64748b" stroke-width="2" marker-end="url(#arrow)"/>
+
+            <!-- Ica -->
+            <rect x="993" y="172" width="167" height="92" rx="10" fill="var(--fail-bg)" stroke="var(--fail)" stroke-width="2"/>
+            <text x="1076" y="196" text-anchor="middle" font-size="11.5" font-weight="800" fill="var(--fail)">9. ICA</text>
+            <text x="1076" y="216" text-anchor="middle" font-size="13" font-weight="700" fill="var(--text)">360 docs (lim 200)</text>
+            <text x="1076" y="236" text-anchor="middle" font-size="10.2" fill="var(--fail)">! Admin 403 silent</text>
+            <text x="1076" y="252" text-anchor="middle" font-size="10.2" fill="var(--fail)">! /ica/bulk no authz</text>
+
+            <!-- Caption bar -->
+            <text x="20" y="294" font-size="11" fill="var(--text-muted)">Also seeded: users (381: 1 admin + 20 faculty + 360 students) · student_academic_records (360) · subjects (17). Read-time /graph omits activeProgIds filter on groups (BUG-09).</text>
+          </g>
+        </svg>
+      </div>
+    </section>
+
+    <section class="section" id="db-integrity">
+      <div class="section-head">
+        <div>
+          <h2>Database Integrity &amp; Admin Truncation Risk</h2>
+          <p>Live MongoDB check: <span class="pill blocked_by_permission_timeout">blocked_by_permission_timeout</span> — Expected counts &amp; schema invariants verified statically from <code>Backend/seed.js</code> and all 12 Mongoose models.</p>
+        </div>
+      </div>
+      <div class="db-grid">
+        <div>
+          <div class="table-wrap">
+            <table>
+              <thead>
+                <tr>
+                  <th>Collection</th>
+                  <th>Expected Seed</th>
+                  <th>Admin Default Limit</th>
+                  <th>Silent Truncation</th>
+                </tr>
+              </thead>
+              <tbody id="dbCountsBody"></tbody>
+            </table>
+          </div>
+        </div>
+        <div style="display:flex;flex-direction:column;gap:12px;">
+          <div class="chart-card" style="margin:0;">
+            <h3>Schema Invariant Audit (12 Models)</h3>
+            <ul class="mini-list">
+              <li><strong>Timestamps:</strong> 12/12 schemas set <code>timestamps: true</code>.</li>
+              <li><strong>Soft-delete fields:</strong> 12/12 include indexed <code>isDeleted</code> + <code>deletedAt</code>.</li>
+              <li><strong>AttendanceSession.records:</strong> <code>{ _id: false, studentId, isPresent: Boolean }</code>, non-empty, unique studentId, hours match within 0.01h (bug: null <code>studentId</code> throws <code>TypeError</code> at line 122).</li>
+              <li><strong>Ica validators:</strong> <code>maxMarks ≥ 1</code>, <code>marksAwarded ≥ 0</code>, half-mark increments, <code>ABSENT → null</code>, <code>PRESENT → ≤ maxMarks</code> — bypassed by <code>bulkWrite</code> in <code>/api/faculty/ica/bulk</code>.</li>
+              <li><strong>Unique indexes:</strong> None set <code>partialFilterExpression: { isDeleted: false }</code>, blocking re-creation of soft-deleted natural keys (HTTP 409).</li>
+            </ul>
+          </div>
+          <div class="chart-card" style="margin:0;">
+            <h3>Orphaned-Reference Risks</h3>
+            <ul class="mini-list">
+              <li><code>Programme.collegeId</code> defaults to <code>null</code> (not required).</li>
+              <li><code>User.collegeId</code> defaults to <code>null</code>; not cross-checked against <code>programmeId</code>.</li>
+              <li><code>move-student</code> corrupts non-lab <code>StudentEnrollment.batch</code>, omits <code>academicYear</code> &amp; <code>User.programmeId</code> sync.</li>
+              <li><code>allocations/:id/reassign</code> skips faculty existence/role check and leaves <code>Ica.teacherId</code> stale.</li>
+              <li>No referential existence checks on admin CRUD <code>POST</code>/<code>PATCH</code>.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="section" id="visual-coverage">
+      <div class="section-head">
+        <div>
+          <h2>Visual QA Coverage &amp; WCAG Contrast Audit</h2>
+          <p>Screenshots captured on disk: <strong>0</strong> (<code>qa_report/screenshots/</code> empty). Relative path lightbox is wired and ready for future runs — zero broken <code>&lt;img&gt;</code> tags rendered.</p>
+        </div>
+      </div>
+
+      <h3 style="margin:0 0 10px;font-size:14px;">Unauthenticated Captures (5 Planned — <code>blocked_by_permission_timeout</code>)</h3>
+      <div class="screen-grid" id="plannedCapturesGrid"></div>
+
+      <h3 style="margin:16px 0 10px;font-size:14px;">Authenticated Screens (6 — <code>blocked_by_captcha_gate</code>)</h3>
+      <div class="screen-grid" id="authScreensGrid"></div>
+
+      <h3 style="margin:16px 0 10px;font-size:14px;">Computed WCAG Contrast Audit (<code>visual_report.json</code>)</h3>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Theme</th>
+              <th>Element</th>
+              <th>Foreground</th>
+              <th>Background</th>
+              <th>Ratio</th>
+              <th>WCAG AA</th>
+            </tr>
+          </thead>
+          <tbody id="contrastBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="build-lint">
+      <div class="section-head">
+        <div>
+          <h2>Frontend Build &amp; ESLint Results</h2>
+          <p>Executed in <code>C:\Users\ronit.doshi\Projects\SVKM\Frontend</code> via <code>frontend-auditor</code>.</p>
+        </div>
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <span class="pill pass">Build: PASS (127ms)</span>
+          <span class="pill fail">ESLint: FAIL (29E / 4W)</span>
+        </div>
+      </div>
+      <div class="charts-grid">
+        <div class="chart-card">
+          <h3>Vite 8.4.4 Production Bundle (38 modules)</h3>
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Asset</th><th>Size</th><th>Gzip</th></tr></thead>
+              <tbody>
+                <tr><td class="mono">dist/index.html</td><td>0.45 kB</td><td>0.29 kB</td></tr>
+                <tr><td class="mono">dist/assets/index-RPtWCiOh.css</td><td>48.01 kB</td><td>8.05 kB</td></tr>
+                <tr><td class="mono">dist/assets/index-CJV66tQT.js</td><td>329.14 kB</td><td>91.09 kB</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p style="margin:10px 0 0;font-size:12px;color:var(--pass);">Exit code 0 · 0 warnings · 0 errors</p>
+        </div>
+        <div class="chart-card">
+          <h3>ESLint Issues by Rule (33 total, Exit 1)</h3>
+          <ul class="mini-list" style="font-size:13px;">
+            <li><strong><code>no-unused-vars</code> (16 errors):</strong> includes <strong>11 duplicated unused <code>getAllItemFields</code> declarations</strong> in <code>AdminPage.jsx</code> (lines 333, 848, 911, 951, 991, 1038, 1078, 1126, 1184, 1251, 1342), plus <code>renderDetails</code>, <code>NODE_TAB_MAP</code>, <code>onNavigate</code>, <code>setProgFilter</code>, <code>setSearch</code>, <code>user</code>.</li>
+            <li><strong><code>react-hooks/set-state-in-effect</code> (13 errors):</strong> across <code>AdminGraph</code>, <code>AdminPage</code>, <code>FacultyDashboard</code>, <code>IcaPage</code>, <code>LoginPage</code>, <code>ProfilePage</code>, <code>StudentDashboard</code>.</li>
+            <li><strong><code>react-hooks/exhaustive-deps</code> (4 warnings):</strong> 3 in <code>IcaPage.jsx</code> (<code>authHeaders</code>, <code>selectedAllocId</code>) and 1 in <code>AdminGraph.jsx:345</code> (<code>Boolean(draft)</code>).</li>
+          </ul>
+        </div>
+      </div>
+      <details class="details-box">
+        <summary>Expand all 33 ESLint issues</summary>
+        <div class="details-body">
+          <div class="table-wrap">
+            <table>
+              <thead><tr><th>Severity</th><th>Rule</th><th>Location</th><th>Message</th></tr></thead>
+              <tbody id="lintBody"></tbody>
+            </table>
+          </div>
+        </div>
+      </details>
+    </section>
+
+    <section class="section" id="defects">
+      <div class="section-head">
+        <div>
+          <h2>Defect Explorer</h2>
+          <p>All 77 defects across Backend/API (31), Frontend (34), and Visual QA (12), with exact <code>file:line</code> references (click to copy) and fix suggestions.</p>
+        </div>
+      </div>
+      <div class="filter-bar">
+        <div class="filter-group" id="sevFilters" role="group" aria-label="Filter defects by severity">
+          <button type="button" class="chip-btn active" data-sev="all">All</button>
+          <button type="button" class="chip-btn" data-sev="critical">Critical (3)</button>
+          <button type="button" class="chip-btn" data-sev="high">High (20)</button>
+          <button type="button" class="chip-btn" data-sev="medium">Medium (30)</button>
+          <button type="button" class="chip-btn" data-sev="low">Low (24)</button>
+        </div>
+        <div class="filter-group" id="agentFilters" role="group" aria-label="Filter defects by agent">
+          <button type="button" class="chip-btn active" data-agent="all">All Sources</button>
+          <button type="button" class="chip-btn" data-agent="api-tester">API/DB (31)</button>
+          <button type="button" class="chip-btn" data-agent="frontend-auditor">Frontend (34)</button>
+          <button type="button" class="chip-btn" data-agent="visual-qa">Visual QA (12)</button>
+        </div>
+        <select id="areaFilter" class="select" aria-label="Filter defects by area">
+          <option value="all">All Areas</option>
+        </select>
+        <input id="defectSearch" class="input grow" type="search" placeholder="Search title, file, detail, or fix…" aria-label="Search defects">
+        <span class="filter-count" id="defectCount"></span>
+      </div>
+      <div class="defect-grid" id="defectGrid"></div>
+    </section>
+
+    <section class="section" id="checks">
+      <div class="section-head">
+        <div>
+          <h2>Complete Checks Matrix (81 Checks)</h2>
+          <p>Filterable ledger across <code>api-tester</code> (40), <code>frontend-auditor</code> (15), and <code>visual-qa</code> (26).</p>
+        </div>
+      </div>
+      <div class="filter-bar">
+        <div class="filter-group" id="checkStatusFilters" role="group" aria-label="Filter checks by status">
+          <button type="button" class="chip-btn active" data-status="all">All</button>
+          <button type="button" class="chip-btn" data-status="pass">Pass (11)</button>
+          <button type="button" class="chip-btn" data-status="fail">Fail (34)</button>
+          <button type="button" class="chip-btn" data-status="warn">Warn (24)</button>
+          <button type="button" class="chip-btn" data-status="blocked_by_permission_timeout">Perm Timeout (6)</button>
+          <button type="button" class="chip-btn" data-status="blocked_by_captcha_gate">CAPTCHA Gate (6)</button>
+        </div>
+        <select id="checkAgentFilter" class="select" aria-label="Filter checks by suite">
+          <option value="all">All Suites</option>
+          <option value="api-tester">api-tester (40)</option>
+          <option value="frontend-auditor">frontend-auditor (15)</option>
+          <option value="visual-qa">visual-qa (26)</option>
+        </select>
+        <input id="checkSearch" class="input grow" type="search" placeholder="Search check ID, area, test, or evidence…" aria-label="Search checks">
+        <span class="filter-count" id="checkCount"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Suite</th>
+              <th>Area</th>
+              <th>Test</th>
+              <th>Status</th>
+              <th>Evidence</th>
+            </tr>
+          </thead>
+          <tbody id="checksBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="section" id="api-matrix">
+      <div class="section-head">
+        <div>
+          <h2>API Contract Matrix (31 Entries)</h2>
+          <p>Frontend <code>fetch()</code> calls cross-checked against actual <code>Backend/routes/*.js</code> mounts.</p>
+        </div>
+      </div>
+      <div class="filter-bar">
+        <div class="filter-group" id="apiFilterBtns" role="group" aria-label="Filter API matrix by status">
+          <button type="button" class="chip-btn active" data-api="all">All (31)</button>
+          <button type="button" class="chip-btn" data-api="fail">Has Fail</button>
+          <button type="button" class="chip-btn" data-api="warn">Has Warn</button>
+          <button type="button" class="chip-btn" data-api="clean">Clean / Info</button>
+        </div>
+        <input id="apiSearch" class="input grow" type="search" placeholder="Search URL, method, file, or mismatch…" aria-label="Search API contract matrix">
+        <span class="filter-count" id="apiCount"></span>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Frontend Caller</th>
+              <th>Method</th>
+              <th>URL</th>
+              <th>Backend Route</th>
+              <th>Payload</th>
+              <th>Response</th>
+              <th>Error Handling</th>
+            </tr>
+          </thead>
+          <tbody id="apiBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+
+  <footer>
+    <span>SVKM Academic Portal QA Report · Standalone offline HTML (zero external network assets)</span>
+    <span>Generated by <code>report-builder</code> on 2026-12-22</span>
+  </footer>
+
+  <div class="lightbox" id="lightbox" role="dialog" aria-modal="true" aria-label="Screenshot preview">
+    <div class="lightbox-inner">
+      <img id="lightboxImg" src="" alt="">
+      <div class="lightbox-foot">
+        <span id="lightboxCap"></span>
+        <button type="button" class="chip-btn" id="lightboxClose">Close (Esc)</button>
+      </div>
+    </div>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script id="qa-data" type="application/json">
+{
+  "generatedAt": "2026-12-22",
+  "suites": [
+    {"name": "Backend & DB (api-tester)", "agent": "api-tester", "pass": 7, "fail": 24, "warn": 9, "perm": 0, "cap": 0, "total": 40},
+    {"name": "Frontend & API Contract (frontend-auditor)", "agent": "frontend-auditor", "pass": 1, "fail": 8, "warn": 6, "perm": 0, "cap": 0, "total": 15},
+    {"name": "Visual / CSS / A11y (visual-qa)", "agent": "visual-qa", "pass": 3, "fail": 2, "warn": 9, "perm": 6, "cap": 6, "total": 26}
+  ],
+  "dbCounts": [
+    {"collection": "organizations", "expected": 1, "limit": "default", "note": "QM root org", "truncated": 0},
+    {"collection": "institutions", "expected": 2, "limit": "default", "note": "SVKM, NMIMS", "truncated": 0},
+    {"collection": "colleges", "expected": 2, "limit": "default", "note": "DJSCE, MPSTME", "truncated": 0},
+    {"collection": "programmes", "expected": 4, "limit": "default", "note": "BTECH CS/IT/AI/DS", "truncated": 0},
+    {"collection": "subjects", "expected": 17, "limit": "default", "note": "catalog", "truncated": 0},
+    {"collection": "subject_offerings", "expected": 29, "limit": "default", "note": "28 active + 1 inactive", "truncated": 0},
+    {"collection": "subject_allocations", "expected": 116, "limit": "default", "note": "theory×3 + lab×2", "truncated": 0},
+    {"collection": "users", "expected": 381, "limit": 500, "note": "hardcoded cap (truncates >500)", "truncated": 0},
+    {"collection": "student_academic_records", "expected": 360, "limit": 300, "note": "drops 60 docs", "truncated": 16.7},
+    {"collection": "ica", "expected": 360, "limit": 200, "note": "drops 160 docs", "truncated": 44.4},
+    {"collection": "student_enrollments", "expected": 2520, "limit": 300, "note": "drops 2,220 docs", "truncated": 88.1},
+    {"collection": "attendance_sessions", "expected": 1742, "limit": 150, "note": "drops 1,592 docs", "truncated": 91.4}
+  ],
+  "screenshots": [],
+  "plannedCaptures": [
+    {"filename": "login-desktop-light.png", "viewport": "1440×900", "theme": "light", "route": "/", "status": "blocked_by_permission_timeout", "reason": "Shell permission prompt timed out before browser discovery or Vite launch."},
+    {"filename": "login-desktop-dark.png", "viewport": "1440×900", "theme": "dark", "route": "/", "status": "blocked_by_permission_timeout", "reason": "Shell permission prompt timed out before browser discovery or Vite launch."},
+    {"filename": "login-mobile-light.png", "viewport": "390×844", "theme": "light", "route": "/", "status": "blocked_by_permission_timeout", "reason": "Shell permission prompt timed out before browser discovery or Vite launch."},
+    {"filename": "reset-password-desktop-light.png", "viewport": "1440×900", "theme": "light", "route": "/ (view='reset')", "status": "blocked_by_permission_timeout", "reason": "Shell permission prompt timed out before browser discovery or Vite launch."},
+    {"filename": "admin-unauth-redirect.png", "viewport": "1440×900", "theme": "light", "route": "/admin", "status": "blocked_by_permission_timeout", "reason": "Shell permission prompt timed out before browser discovery or Vite launch."}
+  ],
+  "authScreens": [
+    {"screen": "AdminGraph", "route": "/admin/graph", "status": "blocked_by_captcha_gate", "reason": "Requires authenticated admin session protected by math CAPTCHA login gate; agent never solves or bypasses CAPTCHA or injects tokens."},
+    {"screen": "AdminPage", "route": "/admin", "status": "blocked_by_captcha_gate", "reason": "Requires authenticated admin session protected by math CAPTCHA login gate."},
+    {"screen": "FacultyDashboard", "route": "/", "status": "blocked_by_captcha_gate", "reason": "Requires authenticated faculty session protected by math CAPTCHA login gate."},
+    {"screen": "StudentDashboard", "route": "/", "status": "blocked_by_captcha_gate", "reason": "Requires authenticated student session protected by math CAPTCHA login gate."},
+    {"screen": "IcaPage", "route": "/ica", "status": "blocked_by_captcha_gate", "reason": "Requires authenticated session protected by math CAPTCHA login gate."},
+    {"screen": "ProfilePage", "route": "/profile", "status": "blocked_by_captcha_gate", "reason": "Requires authenticated session protected by math CAPTCHA login gate."}
+  ],
+  "contrastChecks": [
+    {"theme": "light", "element": ".submit-btn text", "foreground": "#ffffff", "background": "#0057d2", "ratio": "6.38:1", "wcagAA": "pass"},
+    {"theme": "light", "element": ".login-brand / .captcha-question / .login-info", "foreground": "#0057d2", "background": "#ebf8ff", "ratio": "5.89:1", "wcagAA": "pass"},
+    {"theme": "light", "element": "--text-muted on --bg-card", "foreground": "#475e75", "background": "#ffffff", "ratio": "6.71:1", "wcagAA": "pass"},
+    {"theme": "light", "element": ".login-error text", "foreground": "#bb0000", "background": "#fff2f2", "ratio": "6.15:1", "wcagAA": "pass"},
+    {"theme": "light", "element": ".login-success text", "foreground": "#107e3e", "background": "#f1fbf4", "ratio": "4.88:1", "wcagAA": "pass"},
+    {"theme": "dark", "element": ".submit-btn text (default)", "foreground": "#ffffff", "background": "#6bc0ff", "ratio": "1.98:1", "wcagAA": "fail"},
+    {"theme": "dark", "element": ".submit-btn text (hover)", "foreground": "#ffffff", "background": "#38a8ff", "ratio": "2.56:1", "wcagAA": "fail"},
+    {"theme": "dark", "element": ".login-brand pill (alpha blended over #16263b)", "foreground": "#6bc0ff", "background": "rgba(107,192,255,0.16) on #16263b", "ratio": "5.48:1", "wcagAA": "pass"},
+    {"theme": "dark", "element": ".captcha-question / .login-info", "foreground": "#6bc0ff", "background": "#19324d", "ratio": "6.61:1", "wcagAA": "pass"},
+    {"theme": "dark", "element": "--text-muted on --bg-card", "foreground": "#9db0c4", "background": "#16263b", "ratio": "6.86:1", "wcagAA": "pass"},
+    {"theme": "dark", "element": ".login-error text (alpha blended over #16263b)", "foreground": "#fca5a5", "background": "rgba(187,0,0,0.22) on #16263b", "ratio": "7.68:1", "wcagAA": "pass"},
+    {"theme": "dark", "element": "input border --border-strong vs --bg-input (non-text 3:1)", "foreground": "#475e75", "background": "#0f1c2e", "ratio": "2.55:1", "wcagAA": "warn"}
+  ],
+  "lintIssues": [
+    {"file": "src/pages/AdminGraph.jsx", "line": 167, "severity": "error", "ruleId": "no-unused-vars", "message": "'NODE_TAB_MAP' is assigned a value but never used."},
+    {"file": "src/pages/AdminGraph.jsx", "line": 178, "severity": "error", "ruleId": "no-unused-vars", "message": "'onNavigate' is defined but never used."},
+    {"file": "src/pages/AdminGraph.jsx", "line": 182, "severity": "error", "ruleId": "no-unused-vars", "message": "'setProgFilter' is assigned a value but never used."},
+    {"file": "src/pages/AdminGraph.jsx", "line": 183, "severity": "error", "ruleId": "no-unused-vars", "message": "'setSearch' is assigned a value but never used."},
+    {"file": "src/pages/AdminGraph.jsx", "line": 227, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (loadGraph)"},
+    {"file": "src/pages/AdminGraph.jsx", "line": 345, "severity": "warning", "ruleId": "react-hooks/exhaustive-deps", "message": "React Hook useEffect has a complex expression 'Boolean(draft)' in the dependency array."},
+    {"file": "src/pages/AdminGraph.jsx", "line": 365, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (setSaveMsg)"},
+    {"file": "src/pages/AdminPage.jsx", "line": 158, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (loadLookups)"},
+    {"file": "src/pages/AdminPage.jsx", "line": 163, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (loadTab)"},
+    {"file": "src/pages/AdminPage.jsx", "line": 333, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 813, "severity": "error", "ruleId": "no-unused-vars", "message": "'renderDetails' is defined but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 848, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 911, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 951, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 991, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 1038, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 1078, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 1126, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 1184, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 1251, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/AdminPage.jsx", "line": 1342, "severity": "error", "ruleId": "no-unused-vars", "message": "'getAllItemFields' is assigned a value but never used."},
+    {"file": "src/pages/FacultyDashboard.jsx", "line": 39, "severity": "error", "ruleId": "no-unused-vars", "message": "'user' is defined but never used."},
+    {"file": "src/pages/FacultyDashboard.jsx", "line": 92, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (setLoadingAllocations)"},
+    {"file": "src/pages/FacultyDashboard.jsx", "line": 139, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (setEndTimeStr)"},
+    {"file": "src/pages/FacultyDashboard.jsx", "line": 184, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (setSuccessMsg)"},
+    {"file": "src/pages/IcaPage.jsx", "line": 52, "severity": "warning", "ruleId": "react-hooks/exhaustive-deps", "message": "React Hook useEffect has missing dependencies: 'authHeaders' and 'selectedAllocId'."},
+    {"file": "src/pages/IcaPage.jsx", "line": 73, "severity": "warning", "ruleId": "react-hooks/exhaustive-deps", "message": "React Hook useCallback has a missing dependency: 'authHeaders'."},
+    {"file": "src/pages/IcaPage.jsx", "line": 77, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (loadFacultyIca)"},
+    {"file": "src/pages/IcaPage.jsx", "line": 86, "severity": "warning", "ruleId": "react-hooks/exhaustive-deps", "message": "React Hook useEffect has a missing dependency: 'authHeaders'."},
+    {"file": "src/pages/LoginPage.jsx", "line": 34, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (fetchCaptcha)"},
+    {"file": "src/pages/ProfilePage.jsx", "line": 21, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (setLoading)"},
+    {"file": "src/pages/StudentDashboard.jsx", "line": 64, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (setLoading)"},
+    {"file": "src/pages/StudentDashboard.jsx", "line": 92, "severity": "error", "ruleId": "react-hooks/set-state-in-effect", "message": "Calling setState synchronously within an effect can trigger cascading renders (setLoadingDetails)"}
+  ],
+  "apiContractMatrix": [
+    {"frontendFile": "src/pages/LoginPage.jsx:20", "method": "GET", "url": "/api/auth/captcha", "backendRoute": "routes/auth.js:33", "payloadMatch": "n/a", "responseMatch": "match ({ captchaToken, question })", "errorHandling": "warn: catch swallowed; captchaQuestion stuck on 'Loading...' forever"},
+    {"frontendFile": "src/pages/LoginPage.jsx:50", "method": "POST", "url": "/api/auth/login", "backendRoute": "routes/auth.js:50", "payloadMatch": "match ({ sapId, password, captchaToken, captchaAnswer })", "responseMatch": "match ({ token, user })", "errorHandling": "warn: res.ok checked, raw res.json() throws on non-JSON 5xx HTML"},
+    {"frontendFile": "src/pages/ResetPassword.jsx:38", "method": "POST", "url": "/api/auth/forgot-password", "backendRoute": "routes/auth.js:111", "payloadMatch": "match ({ email })", "responseMatch": "match ({ message, expiresInSeconds, devOtp? })", "errorHandling": "warn: res.ok checked, raw res.json()"},
+    {"frontendFile": "src/pages/ResetPassword.jsx:80", "method": "POST", "url": "/api/auth/verify-otp", "backendRoute": "routes/auth.js:144", "payloadMatch": "match ({ email, otp })", "responseMatch": "match ({ message })", "errorHandling": "warn: res.ok checked, raw res.json()"},
+    {"frontendFile": "src/pages/ResetPassword.jsx:116", "method": "POST", "url": "/api/auth/reset-password", "backendRoute": "routes/auth.js:179", "payloadMatch": "match ({ email, newPassword, confirmPassword })", "responseMatch": "match ({ message })", "errorHandling": "warn: res.ok checked, raw res.json()"},
+    {"frontendFile": "src/App.jsx:54", "method": "GET", "url": "/api/auth/me", "backendRoute": "routes/auth.js:214", "payloadMatch": "Bearer token header", "responseMatch": "match ({ user })", "errorHandling": "fail: clears valid token on transient network/5xx error"},
+    {"frontendFile": "src/pages/ProfilePage.jsx:22", "method": "GET", "url": "/api/auth/profile", "backendRoute": "routes/auth.js:233", "payloadMatch": "Bearer token header", "responseMatch": "match ({ user, academicRecord })", "errorHandling": "warn: res.ok checked, raw res.json()"},
+    {"frontendFile": "src/pages/FacultyDashboard.jsx:79", "method": "GET", "url": "/api/faculty/defaulters", "backendRoute": "routes/faculty.js:354", "payloadMatch": "Bearer token header", "responseMatch": "match ({ defaulters })", "errorHandling": "pass (silent background refresh)"},
+    {"frontendFile": "src/pages/FacultyDashboard.jsx:94", "method": "GET", "url": "/api/faculty/allocations", "backendRoute": "routes/faculty.js:39", "payloadMatch": "Bearer token header", "responseMatch": "warn: backend can include programme entry with 0 active allocations", "errorHandling": "fail: error state never rendered when programmes.length === 0"},
+    {"frontendFile": "src/pages/FacultyDashboard.jsx:149", "method": "GET", "url": "/api/faculty/roster?allocationId=...", "backendRoute": "routes/faculty.js:118", "payloadMatch": "warn: allocationId not encodeURIComponent'd", "responseMatch": "match ({ students })", "errorHandling": "warn: raw res.json() on non-JSON error"},
+    {"frontendFile": "src/pages/FacultyDashboard.jsx:152", "method": "GET", "url": "/api/faculty/attendance?allocationId=...", "backendRoute": "routes/faculty.js:154", "payloadMatch": "warn: allocationId not encodeURIComponent'd", "responseMatch": "match ({ sessions })", "errorHandling": "warn: raw res.json() on non-JSON error"},
+    {"frontendFile": "src/pages/FacultyDashboard.jsx:233", "method": "POST", "url": "/api/faculty/attendance", "backendRoute": "routes/faculty.js:191", "payloadMatch": "match ({ allocationId, startTime, endTime, isExtra, records:[{studentId,isPresent}] })", "responseMatch": "match ({ session })", "errorHandling": "warn: raw res.json(); local timezone vs UTC window edge case"},
+    {"frontendFile": "src/pages/FacultyDashboard.jsx:268", "method": "PATCH", "url": "/api/faculty/attendance/:sessionId/student", "backendRoute": "routes/faculty.js:311", "payloadMatch": "match ({ studentId, isPresent })", "responseMatch": "match ({ session })", "errorHandling": "warn: raw res.json()"},
+    {"frontendFile": "src/pages/IcaPage.jsx:27", "method": "GET", "url": "/api/faculty/allocations", "backendRoute": "routes/faculty.js:39", "payloadMatch": "Bearer token header", "responseMatch": "match (flatMaps programmes[].allocations)", "errorHandling": "warn: raw res.json(); authHeaders missing from hook deps"},
+    {"frontendFile": "src/pages/IcaPage.jsx:60", "method": "GET", "url": "/api/faculty/ica?allocationId=...&examType=...", "backendRoute": "routes/faculty.js:450", "payloadMatch": "match (encoded query params)", "responseMatch": "match ({ maxMarks, students })", "errorHandling": "warn: raw res.json(); authHeaders missing from hook deps"},
+    {"frontendFile": "src/pages/IcaPage.jsx:93", "method": "POST", "url": "/api/faculty/ica/bulk", "backendRoute": "routes/faculty.js:502", "payloadMatch": "match ({ allocationId, examType, maxMarks, records })", "responseMatch": "match ({ message, count })", "errorHandling": "warn: raw res.json(); no per-row blank-mark validation before submit"},
+    {"frontendFile": "src/pages/StudentDashboard.jsx:65", "method": "GET", "url": "/api/student/dashboard", "backendRoute": "routes/student.js:28", "payloadMatch": "Bearer token header", "responseMatch": "match ({ programme, academicRecord, overallAttendance, subjects })", "errorHandling": "warn: raw res.json()"},
+    {"frontendFile": "src/pages/StudentDashboard.jsx:93", "method": "GET", "url": "/api/student/attendance-details", "backendRoute": "routes/student.js:211", "payloadMatch": "match (optional ?subjectId unused; filters client-side)", "responseMatch": "match ({ records })", "errorHandling": "fail: error hides entire dashboard & persists when switching back to overview"},
+    {"frontendFile": "src/pages/IcaPage.jsx:80", "method": "GET", "url": "/api/student/ica", "backendRoute": "routes/student.js:299", "payloadMatch": "fail: called for admin role too (403 Forbidden)", "responseMatch": "match ({ records })", "errorHandling": "fail: missing res.ok check; 403/500 silently renders empty table"},
+    {"frontendFile": "src/pages/AdminPage.jsx:136", "method": "GET", "url": "/api/admin/overview", "backendRoute": "routes/admin.js:122", "payloadMatch": "Bearer token header", "responseMatch": "match ({ counts }) for all 12 collections", "errorHandling": "warn: error swallowed; never refreshed after mutations"},
+    {"frontendFile": "src/pages/AdminPage.jsx:114-281", "method": "GET/POST/PATCH/DELETE/POST:restore", "url": "/api/admin/organizations|institutions|colleges|users|programmes|subjects|offerings|allocations|academic-records|enrollments|attendance|ica", "backendRoute": "routes/admin.js:158-485", "payloadMatch": "fail: allocations/attendance create batch:'ALL'; attendance create missing records[]; programmes sends hodId:null; PATCH sends read-only metadata; user short password silently ignored", "responseMatch": "match ({ items } / { item })", "errorHandling": "pass in apiCall (uses json().catch(()=>({}))); fail in UX (error renders behind modal backdrop)"},
+    {"frontendFile": "src/pages/AdminPage.jsx:264", "method": "POST", "url": "/api/admin/academic-records/move-student", "backendRoute": "routes/admin.js:368", "payloadMatch": "warn: sends academicYear but backend doesn't update enrollment academicYear", "responseMatch": "match ({ item, syncedEnrollments })", "errorHandling": "warn: error renders behind modal backdrop"},
+    {"frontendFile": "src/pages/AdminPage.jsx:281", "method": "POST", "url": "/api/admin/allocations/:id/reassign", "backendRoute": "routes/admin.js:322", "payloadMatch": "match ({ teacherId, syncSessions })", "responseMatch": "match ({ item, syncedSessions })", "errorHandling": "warn: error renders behind modal backdrop"},
+    {"frontendFile": "src/pages/AdminGraph.jsx:213", "method": "GET", "url": "/api/admin/graph", "backendRoute": "routes/admin.js:488", "payloadMatch": "Bearer token header", "responseMatch": "warn: allocations linked only by programmeId:subjectId ignoring academicYear/semester", "errorHandling": "fail: returns null blank page on fetch failure, hiding error banner"},
+    {"frontendFile": "src/pages/AdminGraph.jsx:751", "method": "PATCH", "url": "/api/admin/organizations/:id", "backendRoute": "routes/admin.js:230", "payloadMatch": "match ({ organizationCode, name })", "responseMatch": "match ({ item })", "errorHandling": "warn: raw res.json(); saveMsg cleared immediately by reload effect"},
+    {"frontendFile": "src/pages/AdminGraph.jsx:762", "method": "PATCH", "url": "/api/admin/institutions/:id", "backendRoute": "routes/admin.js:237", "payloadMatch": "match ({ institutionCode, name, organizationId })", "responseMatch": "match ({ item })", "errorHandling": "warn: raw res.json(); saveMsg cleared immediately by reload effect"},
+    {"frontendFile": "src/pages/AdminGraph.jsx:774", "method": "PATCH", "url": "/api/admin/colleges/:id", "backendRoute": "routes/admin.js:245", "payloadMatch": "warn: sends institutionId but form lacks institution select", "responseMatch": "match ({ item })", "errorHandling": "warn: raw res.json(); saveMsg cleared immediately"},
+    {"frontendFile": "src/pages/AdminGraph.jsx:786", "method": "PATCH", "url": "/api/admin/programmes/:id", "backendRoute": "routes/admin.js:259", "payloadMatch": "fail: sends hodId:null when unassigned (required:true in model); omits collegeId select", "responseMatch": "match ({ item })", "errorHandling": "warn: raw res.json(); saveMsg cleared immediately"},
+    {"frontendFile": "src/pages/AdminGraph.jsx:799,804", "method": "PATCH", "url": "/api/admin/subjects/:id & /api/admin/offerings/:id", "backendRoute": "routes/admin.js:278,299", "payloadMatch": "match (non-atomic Promise.all)", "responseMatch": "match ({ item })", "errorHandling": "fail: discards backend error messages with generic throw"},
+    {"frontendFile": "src/pages/AdminGraph.jsx:822,836,849", "method": "PATCH / POST", "url": "/api/admin/users/:id & /api/admin/academic-records/move-student", "backendRoute": "routes/admin.js:189,368", "payloadMatch": "warn: sends address/status not exposed in student edit form; non-atomic sequential calls; teacher programmeId:null rejected by User model", "responseMatch": "match ({ item, syncedEnrollments })", "errorHandling": "warn: raw res.json(); saveMsg cleared immediately"},
+    {"frontendFile": "unused", "method": "GET", "url": "/api/health", "backendRoute": "server.js:17", "payloadMatch": "n/a", "responseMatch": "n/a", "errorHandling": "info: health endpoint not invoked by Frontend"}
+  ],
+  "checks": [
+    {"id": "CHK-01", "agent": "api-tester", "area": "scripts", "test": "Backend/testQueries.js mutation safety check before execution", "status": "fail", "evidence": "Backend/testQueries.js:358-375 ('Duplicate attendance session') attempts AttendanceSession.create with startTime 2026-12-16T03:30:00Z, whereas Backend/seed.js:397 seeds 2026-12-17T03:30:00Z. With no cleanup block, running testQueries.js inserts a stray document. Intentionally NOT executed."},
+    {"id": "CHK-02", "agent": "api-tester", "area": "scripts", "test": "Backend/verifyApi.js static audit & live execution", "status": "warn", "evidence": "Live run blocked_by_permission_timeout (60s). Static: verifyApi.js:217 logs '5 subjects' while line 211 asserts 7; finally block (369-375) omits restoring move-student batch and AI301/BTECH_AI softlocks."},
+    {"id": "CHK-03", "agent": "api-tester", "area": "live-probes", "test": "Unauthenticated live probes on :5000 (/api/health, protected routes -> 401, malformed JSON)", "status": "warn", "evidence": "Live HTTP probes blocked_by_permission_timeout (60s). Static confirms requireAuth on /api/admin, /api/faculty, /api/student; server.js lacks malformed JSON error handler."},
+    {"id": "CHK-04", "agent": "api-tester", "area": "db-integrity", "test": "Live MongoDB counts, QM/SVKM/NMIMS lineage, orphaned refs, timestamps, isPresent & ICA validity", "status": "warn", "evidence": "Live read-only Mongoose check blocked_by_permission_timeout (60s). Expected counts & hierarchy verified statically from Backend/seed.js."},
+    {"id": "CHK-05", "agent": "api-tester", "area": "models", "test": "QM hierarchy model definitions & exports", "status": "pass", "evidence": "Backend/models/index.js:1-14 exports all 12 models: Organization, Institution, College, Programme, User, StudentAcademicRecord, Subject, SubjectOffering, SubjectAllocation, StudentEnrollment, Ica, AttendanceSession."},
+    {"id": "CHK-06", "agent": "api-tester", "area": "models", "test": "timestamps: true and soft-delete fields across all schemas", "status": "pass", "evidence": "All 12 model files define timestamps: true, isDeleted (Boolean, default false, indexed), and deletedAt (Date, default null)."},
+    {"id": "CHK-07", "agent": "api-tester", "area": "models", "test": "AttendanceSession records format (isPresent boolean, non-empty, unique studentId, hours match)", "status": "pass", "evidence": "Backend/models/AttendanceSession.js:4-16 requires studentId and Boolean isPresent (_id: false); lines 99-128 enforce endTime > startTime, |durationHours - hours| <= 0.01, non-empty records, unique studentIds."},
+    {"id": "CHK-08", "agent": "api-tester", "area": "models", "test": "Ica marksAwarded, maxMarks, status, half-mark & enum validation", "status": "pass", "evidence": "Backend/models/Ica.js:24-86 enforces examType enum, status enum ('PRESENT'|'ABSENT'), maxMarks >= 1, marksAwarded >= 0, half-mark validator, ABSENT -> null, PRESENT -> non-null <= maxMarks."},
+    {"id": "CHK-09", "agent": "api-tester", "area": "models", "test": "Shared academicYear & semester validators", "status": "pass", "evidence": "Backend/models/constants.js:1-29 enforces YYYY-YY format with century rollover and semester 1..16."},
+    {"id": "CHK-10", "agent": "api-tester", "area": "models", "test": "Programme.collegeId required hierarchy invariant", "status": "fail", "evidence": "Backend/models/Programme.js:23-26 sets collegeId to default: null (not required), unlike Institution.organizationId and College.institutionId."},
+    {"id": "CHK-11", "agent": "api-tester", "area": "models", "test": "Unique indexes compatibility with soft-delete", "status": "warn", "evidence": "All unique indexes omit partialFilterExpression: { isDeleted: false }, so soft-deleted docs block creating new records with same natural key (HTTP 409)."},
+    {"id": "CHK-12", "agent": "api-tester", "area": "models", "test": "Cross-field schema invariants (batch vs type, Subject flags/credits, User.collegeId)", "status": "fail", "evidence": "SubjectAllocation.js:26-31 and AttendanceSession.js:51-56 don't enforce batch vs type; Subject.js:22-37 leaves credits optional and allows both flags false; User.js:46-50 doesn't validate collegeId."},
+    {"id": "CHK-13", "agent": "api-tester", "area": "models", "test": "AttendanceSession pre-validate null safety for studentId", "status": "fail", "evidence": "Backend/models/AttendanceSession.js:122 calls r.studentId.toString() before required validation -> uncaught TypeError (HTTP 500)."},
+    {"id": "CHK-14", "agent": "api-tester", "area": "models", "test": "Query performance indexes & single-ACTIVE academic record invariant", "status": "warn", "evidence": "AttendanceSession.js:131-150 has no index starting with teacherId or markedBy; StudentAcademicRecord lacks partial unique ACTIVE index."},
+    {"id": "CHK-15", "agent": "api-tester", "area": "security", "test": "JWT_SECRET fallback & startup assertion", "status": "fail", "evidence": "Backend/middleware/auth.js:3 defaults JWT_SECRET to 'svkm-dev-secret-change-in-prod'; server.js:26-29 only checks MONGO_URI."},
+    {"id": "CHK-16", "agent": "api-tester", "area": "security", "test": "Forgot-password OTP devOtp exposure guard", "status": "fail", "evidence": "Backend/utils/mailer.js:33-34 logs OTP and returns { devOtp } with no NODE_ENV guard; auth.js:139 echoes it in HTTP response."},
+    {"id": "CHK-17", "agent": "api-tester", "area": "security", "test": "Password reset OTP brute-force, expiry & soft-delete enforcement", "status": "fail", "evidence": "Backend/routes/auth.js:153-204 lacks OTP attempt limit, resetOtpVerified expiry/token, and isDeleted: { $ne: true }."},
+    {"id": "CHK-18", "agent": "api-tester", "area": "security", "test": "Captcha replay protection", "status": "fail", "evidence": "Backend/routes/auth.js:33-69 issues stateless signed JWT captchas reusable indefinitely for 5 minutes."},
+    {"id": "CHK-19", "agent": "api-tester", "area": "security", "test": "JWT revocation on user deactivation / soft-delete", "status": "fail", "evidence": "Backend/middleware/auth.js:5-19 never checks User.isActive, isDeleted, or current role."},
+    {"id": "CHK-20", "agent": "api-tester", "area": "security", "test": "Router-level RBAC middleware isolation", "status": "pass", "evidence": "admin.js:29 (requireAdmin), faculty.js:21 (requireFaculty), student.js:21 (requireStudent) protect all role routes."},
+    {"id": "CHK-21", "agent": "api-tester", "area": "security", "test": "CORS, security headers, rate limiting, malformed JSON handler & 404 JSON", "status": "fail", "evidence": "server.js:14-15 calls wildcard cors(), lacks helmet, rate limiter, JSON error handler, and JSON 404 catch-all."},
+    {"id": "CHK-22", "agent": "api-tester", "area": "security", "test": "passwordHash and OTP field non-leakage in admin user endpoints", "status": "fail", "evidence": "POST /api/admin/users (admin.js:185-190) returns create() doc directly; PATCH (197,206) selects '+passwordHash' and returns doc directly."},
+    {"id": "CHK-23", "agent": "api-tester", "area": "security", "test": "Admin CRUD & user mass-assignment protection", "status": "fail", "evidence": "admin.js:86,97,185,201 pass raw req.body / ...rest to create() and Object.assign()."},
+    {"id": "CHK-24", "agent": "api-tester", "area": "soft-delete", "test": "Write-time soft-delete cascade across QM -> Institution -> College -> Programme -> children", "status": "fail", "evidence": "admin.js:105-113 and 211-220 only set isDeleted: true on the single targeted document."},
+    {"id": "CHK-25", "agent": "api-tester", "area": "soft-delete", "test": "Read-time hierarchy soft-delete filtering across graph, faculty & student routes", "status": "fail", "evidence": "admin.js:604 omits activeProgIds; admin.js:538 allows collegeId:null; faculty/student routes omit ancestor soft-delete checks; student.js:306 /ica omits ALL."},
+    {"id": "CHK-26", "agent": "api-tester", "area": "admin", "test": "GET /api/admin/users explicit projection, collegeId populate & pagination", "status": "fail", "evidence": "admin.js:160-174 omits explicit exclusion projection, collegeId populate, skip/page/total, and role string check; hardcodes limit(500)."},
+    {"id": "CHK-27", "agent": "api-tester", "area": "admin", "test": "Admin CRUD pagination, limit validation & truncation risk", "status": "fail", "evidence": "admin.js:75 allows unbounded ?limit=, lacks skip/page/total, and silently truncates academicRecords/enrollments/attendance/ica."},
+    {"id": "CHK-28", "agent": "api-tester", "area": "admin", "test": "POST /api/admin/academic-records/move-student data sync correctness", "status": "fail", "evidence": "admin.js:370-415 corrupts non-lab batch, omits academicYear sync and User.programmeId/collegeId update, lacks transaction."},
+    {"id": "CHK-29", "agent": "api-tester", "area": "admin", "test": "POST /api/admin/allocations/:id/reassign validation & session sync", "status": "fail", "evidence": "admin.js:320-355 skips teacherId/role/active/deleted checks, treats 'false' as truthy, leaves Ica.teacherId stale."},
+    {"id": "CHK-30", "agent": "api-tester", "area": "admin", "test": "PATCH /api/admin/users/:id short password handling & self-delete guard", "status": "fail", "evidence": "admin.js:203 silently skips password < 6 chars (returns 200); admin.js:213 self-delete check is case-sensitive."},
+    {"id": "CHK-31", "agent": "api-tester", "area": "faculty", "test": "POST /api/faculty/ica/bulk validation, enrollment authz & bulkWrite edge cases", "status": "fail", "evidence": "faculty.js:512-579 lacks req.body guard, enrollment check, examType enum, status check, whitespace trim, deletedAt clear, division scoping."},
+    {"id": "CHK-32", "agent": "api-tester", "area": "faculty", "test": "GET /api/faculty/ica soft-deleted student filtering & maxMarks scoping", "status": "fail", "evidence": "faculty.js:474 populates deleted students; line 487 derives maxMarks from existing[0] across all divisions."},
+    {"id": "CHK-33", "agent": "api-tester", "area": "faculty", "test": "CastError handling (400 vs 500) across faculty routes", "status": "fail", "evidence": "faculty.js catch blocks (148,183,297,344,432,483,577) return HTTP 500 on malformed ObjectIds."},
+    {"id": "CHK-34", "agent": "api-tester", "area": "faculty", "test": "PATCH /api/faculty/attendance/:sessionId/student target student existence check", "status": "fail", "evidence": "faculty.js:333-342 returns 200 OK unchanged for unrelated studentIds; omits hierarchy soft-delete check."},
+    {"id": "CHK-35", "agent": "api-tester", "area": "faculty", "test": "POST /api/faculty/attendance semester window, roster & overlap checks", "status": "warn", "evidence": "faculty.js:189-301 omits student.isDeleted, teacherId overlap, ancestor soft-delete checks; check-then-create race."},
+    {"id": "CHK-36", "agent": "api-tester", "area": "student", "test": "GET /api/student/dashboard fallback & year filtering consistency", "status": "warn", "evidence": "student.js:51-85 falls back to User.programmeId with empty yearFilter mixing all years; /attendance-details returns []."},
+    {"id": "CHK-37", "agent": "api-tester", "area": "student", "test": "GET /api/student/attendance-details invalid subjectId handling", "status": "fail", "evidence": "student.js:265 silently ignores invalid subjectId and returns all sessions instead of 400."},
+    {"id": "CHK-38", "agent": "api-tester", "area": "server", "test": "GET /api/health status code when MongoDB disconnected", "status": "warn", "evidence": "Backend/server.js:17-19 returns HTTP 200 with { status: 'ok', db: 'disconnected' } instead of 503."},
+    {"id": "CHK-39", "agent": "api-tester", "area": "server", "test": "Backend/package.json entry point & test script", "status": "warn", "evidence": "package.json:4 specifies 'main': 'index.js' (entry is server.js); test script is failing placeholder."},
+    {"id": "CHK-40", "agent": "api-tester", "area": "server", "test": "Structured error mapping in admin.js & auth.js", "status": "pass", "evidence": "admin.js:35-44 maps 11000 -> 409 and ValidationError/CastError -> 400; auth.js returns JSON error payloads."},
+
+    {"id": "FE-01", "agent": "frontend-auditor", "area": "Build", "test": "Production Vite build (npm.cmd run build)", "status": "pass", "evidence": "Exit 0 in 127ms; 38 modules transformed; index-CJV66tQT.js (329.14 kB) and index-RPtWCiOh.css (48.01 kB)."},
+    {"id": "FE-02", "agent": "frontend-auditor", "area": "Lint", "test": "ESLint static check (npm.cmd run lint)", "status": "fail", "evidence": "Exit 1 with 33 problems: 29 errors, 4 warnings (16 no-unused-vars, 13 set-state-in-effect, 4 exhaustive-deps)."},
+    {"id": "FE-03", "agent": "frontend-auditor", "area": "Code Quality", "test": "Duplicate helper audit in AdminPage.jsx", "status": "fail", "evidence": "getAllItemFields duplicated 11 extra unused times (333..1342) + active line 299; renderDetails (813) unused."},
+    {"id": "FE-04", "agent": "frontend-auditor", "area": "API Contract", "test": "Frontend fetch URL/method/payload/response audit vs Backend routes", "status": "fail", "evidence": "28/28 paths match, but IcaPage calls /student/ica for admin; AdminPage uses batch:'ALL' & omits records[]; hodId:null sent; raw res.json()."},
+    {"id": "FE-05", "agent": "frontend-auditor", "area": "QM Hierarchy", "test": "AdminGraph Organization -> Institution -> College -> Programme -> Offering -> Teacher -> Group flow", "status": "fail", "evidence": "Save toast wiped on reload (365 vs 865), load error blank screen (875), missing parent selects, HOD list from expanded teachers only."},
+    {"id": "FE-06", "agent": "frontend-auditor", "area": "QM Hierarchy", "test": "AdminPage Organizations/Institutions/Colleges CRUD & overview grid", "status": "warn", "evidence": "All 12 tabs exist, but .admin-overview-banner stays repeat(11,..) wrapping ICA alone; loadOverview() never refreshed after CRUD."},
+    {"id": "FE-07", "agent": "frontend-auditor", "area": "Admin CRUD", "test": "AdminPage List/Grid views and Attendance isPresent editor", "status": "warn", "evidence": "List/Grid toggle & edit modal work, but create mode lacks records[] UI, hours caps at max=2, raw ISO inputs, deleted students show raw IDs."},
+    {"id": "FE-08", "agent": "frontend-auditor", "area": "ICA Flow", "test": "IcaPage Faculty & Student flows + role handling", "status": "fail", "evidence": "Admin routed to student branch (403 swallowed), r.ok unchecked, authHeaders hook dep, unstyled dark-mode inputs, AdminPage.css coupling."},
+    {"id": "FE-09", "agent": "frontend-auditor", "area": "Routing & Auth", "test": "App.jsx route guards, redirects, and token lifecycle", "status": "warn", "evidence": "Deletes token on transient network/5xx error (67); non-admin /admin doesn't redirect; ResetPassword has no URL; title 'frontend'."},
+    {"id": "FE-10", "agent": "frontend-auditor", "area": "Theme Coverage", "test": "Dark/light CSS custom property parity & hardcoded colors", "status": "fail", "evidence": "AdminGraph.css:234 hardcodes background:#ffffff on .drawer-lineage.lineage-tree, breaking dark mode; IcaPage inputs unstyled."},
+    {"id": "FE-11", "agent": "frontend-auditor", "area": "CSS Isolation", "test": "Global CSS collisions and dead stylesheets", "status": "warn", "evidence": ".legend-row collides (Charts.css:55 vs StudentDashboard.css:117); AdminGraph/IcaPage depend on AdminPage.css; 25 unused CSS classes."},
+    {"id": "FE-12", "agent": "frontend-auditor", "area": "Responsive Layout", "test": "Mobile/tablet media queries and overflow risk", "status": "fail", "evidence": "Only 3 @media queries in entire codebase; AppShell .app-topbar overflows 390px; defaulters popover right:0 clips left."},
+    {"id": "FE-13", "agent": "frontend-auditor", "area": "Accessibility", "test": "Button types, form labels, ARIA semantics, keyboard access", "status": "warn", "evidence": "All buttons have type=, but IcaPage selects/inputs unlabeled, Student tabs lack role='tab', AdminGraph nodes lack keyboard access, modals lack Escape/role='dialog'."},
+    {"id": "FE-14", "agent": "frontend-auditor", "area": "Error Handling", "test": "res.ok checks and non-JSON error body resilience", "status": "fail", "evidence": "IcaPage student fetch omits res.ok; 8 pages call raw res.json(); AdminGraph subject/offering PATCH drops server error message."},
+    {"id": "FE-15", "agent": "frontend-auditor", "area": "React Hygiene", "test": "Unused props/state, stale closures, key props", "status": "warn", "evidence": "Unused props (onNavigate, onGoAttendance, user), unused state/consts (NODE_TAB_MAP, setProgFilter, setSearch), unused BarChart/LineChart."},
+
+    {"id": "VIS-01", "agent": "visual-qa", "area": "Environment", "test": "Browser automation / headless Edge or Chrome & port :5173 probe", "status": "blocked_by_permission_timeout", "evidence": "PowerShell discovery timed out after 60s awaiting permission; not retried per policy."},
+    {"id": "VIS-02", "agent": "visual-qa", "area": "Live Capture", "test": "Login page screenshot (1440x900, light mode)", "status": "blocked_by_permission_timeout", "evidence": "Cannot launch headless browser or verify :5173 without shell permission."},
+    {"id": "VIS-03", "agent": "visual-qa", "area": "Live Capture", "test": "Login page screenshot (1440x900, dark mode)", "status": "blocked_by_permission_timeout", "evidence": "Cannot launch headless browser or verify :5173 without shell permission."},
+    {"id": "VIS-04", "agent": "visual-qa", "area": "Live Capture", "test": "Login page screenshot (390x844, light mode)", "status": "blocked_by_permission_timeout", "evidence": "Cannot launch headless browser or verify :5173 without shell permission."},
+    {"id": "VIS-05", "agent": "visual-qa", "area": "Live Capture", "test": "ResetPassword / Forgot Password view screenshot", "status": "blocked_by_permission_timeout", "evidence": "Cannot launch headless browser or interact with live DOM without shell permission."},
+    {"id": "VIS-06", "agent": "visual-qa", "area": "Live Capture", "test": "Unauthenticated direct route access (/admin, /admin/graph, /ica, /profile) screenshot", "status": "blocked_by_permission_timeout", "evidence": "Cannot launch headless browser without shell permission; static routing audited in VIS-20."},
+    {"id": "VIS-07", "agent": "visual-qa", "area": "Auth Gate", "test": "AdminGraph (/admin/graph) visual verification", "status": "blocked_by_captcha_gate", "evidence": "Guarded by !user gate in App.jsx:93 and math CAPTCHA login flow; no bypass or token injection."},
+    {"id": "VIS-08", "agent": "visual-qa", "area": "Auth Gate", "test": "AdminPage (/admin) visual verification", "status": "blocked_by_captcha_gate", "evidence": "Guarded by !user gate in App.jsx:93 and math CAPTCHA login flow."},
+    {"id": "VIS-09", "agent": "visual-qa", "area": "Auth Gate", "test": "FacultyDashboard (/) visual verification", "status": "blocked_by_captcha_gate", "evidence": "Guarded by !user gate in App.jsx:93 and math CAPTCHA login flow."},
+    {"id": "VIS-10", "agent": "visual-qa", "area": "Auth Gate", "test": "StudentDashboard (/) visual verification", "status": "blocked_by_captcha_gate", "evidence": "Guarded by !user gate in App.jsx:93 and math CAPTCHA login flow."},
+    {"id": "VIS-11", "agent": "visual-qa", "area": "Auth Gate", "test": "IcaPage (/ica) visual verification", "status": "blocked_by_captcha_gate", "evidence": "Guarded by !user gate in App.jsx:93 and math CAPTCHA login flow."},
+    {"id": "VIS-12", "agent": "visual-qa", "area": "Auth Gate", "test": "ProfilePage (/profile) visual verification", "status": "blocked_by_captcha_gate", "evidence": "Guarded by !user gate in App.jsx:93 and math CAPTCHA login flow."},
+    {"id": "VIS-13", "agent": "visual-qa", "area": "Contrast (Light)", "test": "WCAG AA contrast for light-mode LoginPage & ResetPassword tokens", "status": "pass", "evidence": ".submit-btn 6.38:1, brand/captcha/info 5.89:1, muted 6.71:1, error 6.15:1, success 4.88:1."},
+    {"id": "VIS-14", "agent": "visual-qa", "area": "Contrast (Dark)", "test": "WCAG AA contrast for dark-mode primary .submit-btn", "status": "fail", "evidence": "LoginPage.css:213-227 hardcodes #fff on #6bc0ff (1.98:1 default) and #38a8ff (2.56:1 hover)."},
+    {"id": "VIS-15", "agent": "visual-qa", "area": "Contrast (Dark)", "test": "WCAG AA contrast for dark-mode body, brand pill, captcha, and error alerts", "status": "pass", "evidence": "muted 6.86:1, brand 5.48:1, captcha 6.61:1, error 7.68:1."},
+    {"id": "VIS-16", "agent": "visual-qa", "area": "Contrast (Non-Text)", "test": "Dark-mode input border WCAG 1.4.11 non-text UI contrast", "status": "warn", "evidence": "index.css:62,71 sets --border-strong (#475e75) on --bg-input (#0f1c2e) = 2.55:1 (<3:1)."},
+    {"id": "VIS-17", "agent": "visual-qa", "area": "Responsive (Mobile)", "test": "AppShell sticky topbar layout at 390px mobile viewport", "status": "fail", "evidence": "AppShell.css:8-80 has fixed height 60px, padding 0 24px, zero @media queries -> overflows 390px."},
+    {"id": "VIS-18", "agent": "visual-qa", "area": "Responsive (Login)", "test": "Floating ThemeToggle clearance and card word-wrap on mobile/short viewports", "status": "warn", "evidence": "ThemeToggle.css:30-35 fixed top:20px right:24px vs .login-container padding:24px; ResetPassword email lacks overflow-wrap."},
+    {"id": "VIS-19", "agent": "visual-qa", "area": "Branding", "test": "Document title and favicon match SVKM Academic Portal", "status": "warn", "evidence": "Frontend/index.html:7 still has <title>frontend</title> and stock Vite favicon.svg."},
+    {"id": "VIS-20", "agent": "visual-qa", "area": "Routing", "test": "Unauthenticated direct route redirect and ResetPassword history navigation", "status": "warn", "evidence": "App.jsx:93-101 renders LoginPage in-place; ResetPassword uses local state; unknown routes render stub <h1>Dashboard</h1>."},
+    {"id": "VIS-21", "agent": "visual-qa", "area": "Theme Toggle", "test": "ThemeToggle markup, accessibility label, and persistence", "status": "pass", "evidence": "type='button', dynamic aria-label/title, aria-hidden SVGs, localStorage + html[data-theme]."},
+    {"id": "VIS-22", "agent": "visual-qa", "area": "Accessibility", "test": "Focus rings, ARIA live regions, nav active state, and form semantics", "status": "warn", "evidence": "No :focus-visible rings, missing aria-current='page', missing aria-live/role='status', native required preempts custom error."},
+    {"id": "VIS-23", "agent": "visual-qa", "area": "Motion", "test": "Reduced-motion preference support", "status": "warn", "evidence": "ThemeToggle.css infinite twinkle & 0.48s spring lack prefers-reduced-motion rule."},
+    {"id": "VIS-24", "agent": "visual-qa", "area": "Typography", "test": "Declared primary webfont loaded cleanly across platforms", "status": "warn", "evidence": "index.css:47 declares '72 Brand Variable', '72' with no @font-face or font link."},
+    {"id": "VIS-25", "agent": "visual-qa", "area": "Error State", "test": "CAPTCHA load failure visual fallback when backend is unreachable", "status": "warn", "evidence": "LoginPage.jsx:18-29 swallows fetchCaptcha errors; stuck on 'Loading...' forever."},
+    {"id": "VIS-26", "agent": "visual-qa", "area": "CSS Hygiene", "test": "Unused legacy selectors in auth and app stylesheets", "status": "warn", "evidence": "LoginPage.css:54-83 (.role-switcher/.role-btn) and App.css:43-52 (.sap-line/.meta-line) unused."}
+  ],
+  "bugs": [
+    {"id": "BUG-01", "agent": "api-tester", "severity": "critical", "area": "security", "file": "Backend/utils/mailer.js", "line": 33, "title": "Plaintext password reset OTP returned in HTTP response (devOtp) without production guard", "detail": "When SMTP_HOST/SMTP_USER/SMTP_PASS are missing, sendOtpEmail logs the plaintext OTP and returns { devOtp: otp }, and Backend/routes/auth.js:139 echoes devOtp directly in POST /api/auth/forgot-password response regardless of NODE_ENV. Anyone knowing an active account email (including admin) can take over the account.", "fixSuggestion": "Only include devOtp when process.env.NODE_ENV === 'development' (and explicitly opt-in via ALLOW_DEV_OTP=true); fail closed with 503 in production if SMTP is unconfigured, and stop logging raw OTPs outside local dev."},
+    {"id": "BUG-02", "agent": "api-tester", "severity": "critical", "area": "security", "file": "Backend/middleware/auth.js", "line": 3, "title": "Hardcoded JWT_SECRET fallback with no startup assertion", "detail": "JWT_SECRET falls back to 'svkm-dev-secret-change-in-prod', and Backend/server.js:26-29 only checks MONGO_URI before listening. If JWT_SECRET is omitted in deployment, attackers can forge arbitrary admin JWTs and captcha tokens.", "fixSuggestion": "Remove the hardcoded fallback and fail fast at startup if !process.env.JWT_SECRET (or length < 32 bytes)."},
+    {"id": "BUG-03", "agent": "api-tester", "severity": "high", "area": "security", "file": "Backend/routes/admin.js", "line": 190, "title": "passwordHash (and resetOtp fields) leaked in POST and PATCH /api/admin/users responses", "detail": "POST /api/admin/users (line 190) returns the Mongoose document from User.create(), which bypasses schema select: false and exposes passwordHash, resetOtpHash, resetOtpExpiresAt, and resetOtpVerified. PATCH /api/admin/users/:id (lines 197, 206) explicitly loads .select('+passwordHash') and returns doc directly in JSON.", "fixSuggestion": "Convert docs with a safe serializer (e.g., omit passwordHash, resetOtpHash, resetOtpExpiresAt, resetOtpVerified) before returning on all user endpoints, or add a schema toJSON transform."},
+    {"id": "BUG-04", "agent": "api-tester", "severity": "high", "area": "security", "file": "Backend/routes/admin.js", "line": 86, "title": "Mass assignment across admin CRUD and user create/update routes", "detail": "registerStandardCrud passes raw req.body to Model.create (line 86) and Object.assign(doc, req.body) (line 97). User routes spread ...rest (line 185) and Object.assign(doc, rest) (line 201), permitting attackers/compromised admins to inject passwordHash, resetOtpVerified: true, isDeleted, deletedAt, lastLoginAt, or _id directly.", "fixSuggestion": "Explicitly pick allowlisted fields per resource on POST and PATCH rather than passing raw req.body or spreading rest."},
+    {"id": "BUG-05", "agent": "api-tester", "severity": "high", "area": "security", "file": "Backend/routes/auth.js", "line": 203, "title": "Password reset lacks OTP attempt limit, reset-token expiry, and isDeleted filter", "detail": "POST /api/auth/verify-otp (lines 148-179) imposes no max-attempt lockout on the 6-digit OTP. POST /api/auth/reset-password (lines 183-217) checks only boolean user.resetOtpVerified by email with no TTL or single-use reset token, allowing indefinite password reset if an OTP was ever verified earlier. All three reset endpoints omit isDeleted: { $ne: true }.", "fixSuggestion": "Track OTP failure attempts (invalidate after 5), issue a short-lived single-use random resetToken (hashed in DB with 5m expiry) from /verify-otp, require it in /reset-password, and filter isDeleted: { $ne: true }."},
+    {"id": "BUG-06", "agent": "api-tester", "severity": "high", "area": "security", "file": "Backend/routes/auth.js", "line": 33, "title": "Stateless captcha JWT is replayable indefinitely for 5 minutes", "detail": "GET /api/auth/captcha signs answerHash inside a JWT with no server-side nonce/consumption check. POST /api/auth/login (lines 59-69) verifies signature and answer without invalidating the token, so one solved pair can be reused for unlimited password brute-force attempts for 5 minutes.", "fixSuggestion": "Embed a jti nonce and mark it consumed in Redis/Mongo TTL collection on first verification (atomic findOneAndDelete), and add per-IP / per-SAP-ID rate limiting."},
+    {"id": "BUG-07", "agent": "api-tester", "severity": "high", "area": "security", "file": "Backend/middleware/auth.js", "line": 5, "title": "No revocation check for deactivated, soft-deleted, or demoted users in requireAuth", "detail": "requireAuth verifies JWT signature and attaches req.user without querying User.isActive, User.isDeleted, or current role. Existing 7-day tokens continue accessing /api/admin, /api/faculty, and /api/student even after admin soft-deletes or demotes the account.", "fixSuggestion": "Shorten JWT TTL (or add refresh tokens + tokenVersion) and validate user.isActive && !user.isDeleted (and sync role) in requireAuth."},
+    {"id": "BUG-08", "agent": "api-tester", "severity": "high", "area": "faculty", "file": "Backend/routes/faculty.js", "line": 512, "title": "POST /api/faculty/ica/bulk lacks enrollment authz, validator checks, and safe upsert semantics", "detail": "Multiple defects: (1) req.body has no || {} fallback (500 on empty body); (2) no enrollment check — faculty can create/overwrite ICA marks for ANY student in ANY institution; (3) bulkWrite bypasses Mongoose validators and route never validates examType enum or ObjectId format; (4) unknown status silently coerces to 'PRESENT'; (5) whitespace '   ' bypasses === '' and stores 0; (6) upsert sets isDeleted: false without clearing deletedAt; (7) ignores division/batch scope, overwriting maxMarks and teacherId across divisions sharing a subject.", "fixSuggestion": "Default req.body || {}, validate examType enum and strict status ('PRESENT'|'ABSENT'), reject whitespace/non-numeric strings, restrict records to buildRosterFilter(allocation) enrolled studentIds, validate studentId ObjectIds, clear deletedAt: null on upsert (or disallow resurrecting deleted records), and scope/lock maxMarks per subject+examType+academicYear."},
+    {"id": "BUG-09", "agent": "api-tester", "severity": "high", "area": "soft-delete", "file": "Backend/routes/admin.js", "line": 604, "title": "Incomplete soft-delete cascades and read-time hierarchy filtering across QM tree", "detail": "DELETE endpoints only mark the target document isDeleted: true. Read-time guards are inconsistent: /api/admin/graph groups (lines 604-619) omits activeProgIds check so students of soft-deleted QM/SVKM/NMIMS/College/Programme remain in graph; /api/student/ica (student.js:306) omits ALL hierarchy soft-delete checks; faculty/student routes omit ancestor Organization/Institution/College isDeleted checks; student dashboard/details omit SubjectOffering isActive/isDeleted checks.", "fixSuggestion": "Create a shared resolveActiveHierarchy helper checking Organization -> Institution -> College -> Programme -> SubjectOffering -> Subject across all faculty/student/graph routes, and filter /graph groups by activeProgIds."},
+    {"id": "BUG-10", "agent": "api-tester", "severity": "high", "area": "admin", "file": "Backend/routes/admin.js", "line": 370, "title": "move-student corrupts non-lab enrollment batch, omits academicYear/User sync, lacks transaction", "detail": "POST /api/admin/academic-records/move-student sets syncUpdate.batch = record.batch across ALL StudentEnrollment documents, overwriting batch: null on non-lab subjects (e.g., CS302, CS305). Changing academicYear omits academicYear from syncUpdate. Changing programmeId never updates User.programmeId or User.collegeId. No transaction or target/isDeleted checks.", "fixSuggestion": "Wrap in a MongoDB session transaction; validate target programmeId/academicYear and !record.isDeleted; sync batch only where batch !== null (or subject.hasLab === true); include academicYear in syncUpdate; update User.programmeId/collegeId if programmeId changes."},
+    {"id": "BUG-11", "agent": "api-tester", "severity": "high", "area": "admin", "file": "Backend/routes/admin.js", "line": 320, "title": "allocation reassign accepts invalid teacherId, ignores string 'false', and diverges from Ica.teacherId", "detail": "POST /api/admin/allocations/:id/reassign does not verify teacherId exists, has role 'faculty', or is active/not deleted; does not reject soft-deleted allocations; evaluates Boolean truthiness on syncSessions (string 'false' triggers sync); rewrites historical/substitute AttendanceSessions while leaving Ica.teacherId unchanged.", "fixSuggestion": "Verify User.findOne({ _id: teacherId, role: 'faculty', isActive: true, isDeleted: { $ne: true } }) and !alloc.isDeleted; check syncSessions === true strictly; clarify substitute session handling; optionally sync Ica.teacherId."},
+    {"id": "BUG-12", "agent": "api-tester", "severity": "high", "area": "admin", "file": "Backend/routes/admin.js", "line": 75, "title": "Missing pagination, uncapped ?limit=, and silent truncation of seeded collections", "detail": "registerStandardCrud allows unbounded ?limit= (DoS risk, negative numbers not rejected) and omits skip/page/total. Default limits silently hide seeded data: academic-records 300/360, enrollments 300/2520 (88% hidden), attendance 150/1742 (91% hidden), ica 200/360 (44% hidden). GET /api/admin/users hardcodes limit 500 ignoring query params.", "fixSuggestion": "Implement standard page/limit pagination with Math.min(Math.max(parseInt(limit, 10) || defaultLimit, 1), 200), skip, and total count returned alongside items."},
+    {"id": "BUG-13", "agent": "api-tester", "severity": "high", "area": "scripts", "file": "Backend/testQueries.js", "line": 358, "title": "testQueries.js mutates live DB because duplicate attendance timestamp mismatches seed.js", "detail": "Test #5 expects AttendanceSession.create at 2026-12-16T03:30:00Z to fail with duplicate key 11000, but Backend/seed.js:397 seeds 2026-12-17T03:30:00Z. First run succeeds and inserts a permanent stray AttendanceSession with no cleanup.", "fixSuggestion": "Update test #5 startTime/endTime to 2026-12-17T03:30:00Z / 04:30:00Z (matching seed.js) and wrap expectFailure tests to delete any accidentally inserted doc."},
+    {"id": "BUG-14", "agent": "api-tester", "severity": "medium", "area": "security", "file": "Backend/server.js", "line": 14, "title": "Unrestricted CORS, missing helmet/rate-limit, and no JSON error/404 handlers", "detail": "app.use(cors()) permits all origins; no helmet security headers; no rate limiting on login/captcha/OTP endpoints; malformed JSON yields Express's default HTML 400 page; unknown /api/* routes return HTML 404.", "fixSuggestion": "Restrict cors({ origin: allowlist }), add helmet() and express-rate-limit on /api/auth/*, set express.json({ limit: '100kb' }), and register a JSON 404 handler plus (err, req, res, next) error middleware."},
+    {"id": "BUG-15", "agent": "api-tester", "severity": "medium", "area": "admin", "file": "Backend/routes/admin.js", "line": 160, "title": "GET /api/admin/users lacks explicit projection, collegeId populate, and query type check", "detail": "Relies implicitly on schema select: false instead of explicit .select('-passwordHash -resetOtpHash -resetOtpExpiresAt -resetOtpVerified'), never populates collegeId, and accepts array/non-string req.query.role.", "fixSuggestion": "Add explicit exclusion projection, validate typeof req.query.role === 'string' against allowed roles, and populate collegeId."},
+    {"id": "BUG-16", "agent": "api-tester", "severity": "medium", "area": "admin", "file": "Backend/routes/admin.js", "line": 203, "title": "PATCH /api/admin/users/:id silently ignores passwords shorter than 6 characters", "detail": "Condition `if (password && String(password).length >= 6)` skips updating passwordHash when password is '123' yet responds 200 OK as if updated.", "fixSuggestion": "Check `if (password !== undefined && password !== '')`: return 400 if length < 6."},
+    {"id": "BUG-17", "agent": "api-tester", "severity": "medium", "area": "faculty", "file": "Backend/routes/faculty.js", "line": 148, "title": "Missing CastError handling returns 500 instead of 400 on invalid ObjectIds", "detail": "All catch blocks in Backend/routes/faculty.js (lines 148, 183, 297, 344, 432, 483, 577) return HTTP 500 on CastError when allocationId, sessionId, or studentId is malformed.", "fixSuggestion": "Reuse admin.js handleError helper (or validate mongoose.Types.ObjectId.isValid) to return HTTP 400 on CastError/ValidationError."},
+    {"id": "BUG-18", "agent": "api-tester", "severity": "medium", "area": "faculty", "file": "Backend/routes/faculty.js", "line": 474, "title": "GET /api/faculty/ica exposes soft-deleted students and unscoped maxMarks", "detail": "StudentEnrollment.populate('studentId', 'sapId name') omits match: { isDeleted: { $ne: true } }, listing deleted students. maxMarks is read from existing[0]?.maxMarks across the entire subject/programme regardless of division/batch.", "fixSuggestion": "Add match: { isDeleted: { $ne: true } } to studentId populate and define maxMarks deterministically (e.g., on SubjectOffering or scoped query)."},
+    {"id": "BUG-19", "agent": "api-tester", "severity": "medium", "area": "faculty", "file": "Backend/routes/faculty.js", "line": 333, "title": "PATCH /api/faculty/attendance/:sessionId/student returns 200 even if student not in session", "detail": "findOneAndUpdate with arrayFilters succeeds with an unchanged session when studentId is absent from existing.records.", "fixSuggestion": "Verify studentId exists in existing.records (or use $elemMatch / matchedCount check) and return 404 when not found."},
+    {"id": "BUG-20", "agent": "api-tester", "severity": "medium", "area": "models", "file": "Backend/models/Programme.js", "line": 23, "title": "Programme.collegeId is optional, breaking strict QM hierarchy invariant", "detail": "collegeId defaults to null instead of required: true, and admin.js:538 displays programmes with !p.collegeId in /api/admin/graph, allowing orphan programmes outside QM -> Institution -> College.", "fixSuggestion": "Make collegeId required: true (after verifying all existing records have collegeId set) and drop the !p.collegeId bypass in /api/admin/graph."},
+    {"id": "BUG-21", "agent": "api-tester", "severity": "medium", "area": "models", "file": "Backend/models/AttendanceSession.js", "line": 122, "title": "pre-validate crashes with TypeError when a record omits studentId", "detail": "r.studentId.toString() runs before Mongoose required validation, throwing TypeError (HTTP 500) instead of a ValidationError (HTTP 400).", "fixSuggestion": "Guard `if (!r || !r.studentId) { this.invalidate('records', 'studentId is required'); break; }` before calling toString()."},
+    {"id": "BUG-22", "agent": "api-tester", "severity": "medium", "area": "models", "file": "Backend/models/index.js", "line": 1, "title": "Unique indexes block re-creating natural keys after soft-delete", "detail": "None of the 12 schemas use partialFilterExpression: { isDeleted: false } on unique indexes. Soft-deleted records block creating new active records with the same key (HTTP 409).", "fixSuggestion": "Either add partialFilterExpression: { isDeleted: false } (if re-creation is desired) or surface explicit restore guidance when 11000 matches a soft-deleted doc."},
+    {"id": "BUG-23", "agent": "api-tester", "severity": "medium", "area": "student", "file": "Backend/routes/student.js", "line": 265, "title": "Student routes: invalid subjectId ignored, inconsistent fallback mixing years, missing offering checks", "detail": "/attendance-details (line 265) silently ignores invalid subjectId and returns all records instead of 400. /dashboard (lines 51-85) falls back to User.programmeId without yearFilter when ACTIVE academicRecord is absent (mixing all years), whereas /attendance-details returns []. Neither checks SubjectOffering isActive/isDeleted.", "fixSuggestion": "Return 400 on invalid subjectId, unify missing-ACTIVE-record behavior across /dashboard and /attendance-details, and filter active subjects against active non-deleted SubjectOfferings."},
+    {"id": "BUG-24", "agent": "api-tester", "severity": "low", "area": "models", "file": "Backend/models/SubjectAllocation.js", "line": 26, "title": "Missing schema constraints for batch/type, Subject flags/credits, and User.collegeId", "detail": "SubjectAllocation and AttendanceSession do not enforce batch === null for Theory or required batch for Lab; Subject.credits is optional and both hasTheory/hasLab can be false; User.collegeId is not cross-validated against programmeId; User lacks email/sapId format regex.", "fixSuggestion": "Add pre-validate invariants for batch vs type, require credits and (hasTheory || hasLab), validate email format, and derive/validate User.collegeId from Programme."},
+    {"id": "BUG-25", "agent": "api-tester", "severity": "low", "area": "models", "file": "Backend/models/AttendanceSession.js", "line": 131, "title": "Missing indexes for teacherId/markedBy queries and single ACTIVE StudentAcademicRecord", "detail": "AttendanceSession has no index leading with teacherId (defaulters aggregation) or markedBy (overlap clash check), causing collection scans at scale. StudentAcademicRecord allows multiple ACTIVE documents per student.", "fixSuggestion": "Add indexes { teacherId: 1, isDeleted: 1 } and { markedBy: 1, isDeleted: 1, startTime: 1, endTime: 1 } on AttendanceSession, and consider a partial unique index for ACTIVE StudentAcademicRecord."},
+    {"id": "BUG-26", "agent": "api-tester", "severity": "low", "area": "admin", "file": "Backend/routes/admin.js", "line": 213, "title": "Case-sensitive admin self-delete guard", "detail": "if (req.params.id === req.user.userId) can be bypassed by sending an uppercase hex representation of the admin's ObjectId (Mongoose findById accepts uppercase hex).", "fixSuggestion": "Compare req.params.id.toLowerCase() === String(req.user.userId).toLowerCase() (or ObjectId.equals)."},
+    {"id": "BUG-27", "agent": "api-tester", "severity": "low", "area": "admin", "file": "Backend/routes/admin.js", "line": 568, "title": "/api/admin/graph joins omit academicYear/semester and deleted subject filtering", "detail": "activeOfferingKeys (line 568) uses `${programmeId}:${subjectId}` and subjectIdsByStudent (line 597) uses `${studentId}:${programmeId}` without academicYear or semester; enrollmentDocs also omits deleted-subject filtering so soft-deleted subjectIds remain attached to students.", "fixSuggestion": "Include academicYear (and semester for offerings/allocations) in lookup keys and filter enrollmentDocs by active subject IDs."},
+    {"id": "BUG-28", "agent": "api-tester", "severity": "low", "area": "admin", "file": "Backend/routes/admin.js", "line": 304, "title": "Restoring a soft-deleted SubjectOffering forces isActive: true", "detail": "restoreExtra: { isActive: true } re-activates historically inactive offerings (e.g., CS301 2023) when restored from soft-delete.", "fixSuggestion": "Store prior isActive or avoid forcing isActive: true unconditionally on restore."},
+    {"id": "BUG-29", "agent": "api-tester", "severity": "low", "area": "security", "file": "Backend/routes/auth.js", "line": 124, "title": "User enumeration, stale login error message, and whitespace-only password acceptance", "detail": "/forgot-password returns 404 vs 200 revealing registered emails; /login returns stale 'or login type' text; /reset-password and /api/admin/users accept '      ' (6 spaces) as a valid password.", "fixSuggestion": "Return generic 200 on /forgot-password regardless of email match, update login error message, and enforce trimmed non-whitespace password strength rules."},
+    {"id": "BUG-30", "agent": "api-tester", "severity": "low", "area": "server", "file": "Backend/server.js", "line": 17, "title": "/api/health returns 200 when DB disconnected; package.json main/test outdated", "detail": "GET /api/health returns HTTP 200 with db: 'disconnected' instead of 503. Backend/package.json lists main: 'index.js' (actual server.js) and has no automated test script.", "fixSuggestion": "Return HTTP 503 when mongoose.connection.readyState !== 1, set main: 'server.js', and wire a test runner."},
+    {"id": "BUG-31", "agent": "api-tester", "severity": "low", "area": "scripts", "file": "Backend/verifyApi.js", "line": 217, "title": "Stale log count and incomplete finally cleanup in verifyApi.js", "detail": "Line 217 logs '5 subjects' while line 211 asserts 7. If any assertion fails during move-student or AI301/BTECH_AI softlock tests, the finally block (lines 369-375) leaves those mutations active in MongoDB.", "fixSuggestion": "Update log text to 7 subjects and restore batch/softlock states inside try/finally."},
+
+    {"id": "FE-BUG-01", "agent": "frontend-auditor", "severity": "critical", "area": "ICA / RBAC", "file": "Frontend/src/pages/IcaPage.jsx", "line": 7, "title": "Admin users clicking ICA are treated as students and receive silent 403", "detail": "AppShell.jsx renders the ICA nav tab for all roles including admin, but IcaPage.jsx only branches on `const isFaculty = user.role === 'faculty'`. Admin falls into the student branch, fetches GET /api/student/ica (returns 403 'Student access required'), and because line 80 omits `r.ok`, renders 'No ICA marks recorded yet.' under 'My ICA Marks'.", "fixSuggestion": "Branch explicitly on `user.role === 'faculty'`, `user.role === 'student'`, and `user.role === 'admin'` (either redirect/hide ICA tab for admin in AppShell.jsx or render an admin ICA view calling /api/admin/ica). Always check `r.ok` on /api/student/ica."},
+    {"id": "FE-BUG-02", "agent": "frontend-auditor", "severity": "high", "area": "Admin CRUD / API Contract", "file": "Frontend/src/pages/AdminPage.jsx", "line": 213, "title": "Creating an Attendance session from AdminPage always fails (missing records[] & fields)", "detail": "The `attendance` default payload in openCreate() omits `records`, and EditorFields (lines 1277-1340) provides no UI to select students into `records` (nor inputs for `programmeId`, `academicYear`, `semester`, `type`). AttendanceSession.js requires at least one student record, so POST /api/admin/attendance always returns HTTP 400.", "fixSuggestion": "Add programmeId, academicYear, semester, type, and a student picker/roster builder for `records` in create mode (or disable creating empty sessions via AdminPage and direct admins to Faculty marking)."},
+    {"id": "FE-BUG-03", "agent": "frontend-auditor", "severity": "high", "area": "Admin CRUD / Data Integrity", "file": "Frontend/src/pages/AdminPage.jsx", "line": 210, "title": "Default batch:'ALL' for Theory allocations/attendance breaks faculty roster matching", "detail": "openCreate() defaults `batch: 'ALL'` for `allocations` (line 210) and `attendance` (line 213). Backend routes/faculty.js buildRosterFilter() filters `if (allocation.batch) filter.batch = allocation.batch;`. Because student enrollments store real batch codes (e.g. 'A1') or null, any Theory allocation created via AdminPage matches zero students in FacultyDashboard and IcaPage.", "fixSuggestion": "Default `batch` to `''` (and convert empty string to `null` before POST/PATCH) for Theory allocations/sessions, or update faculty.js buildRosterFilter to treat 'ALL' as unfiltered."},
+    {"id": "FE-BUG-04", "agent": "frontend-auditor", "severity": "high", "area": "AdminGraph / Error Handling", "file": "Frontend/src/pages/AdminGraph.jsx", "line": 875, "title": "Failed /api/admin/graph fetch renders a completely blank page hiding the error", "detail": "When loadGraph() fails, `loading` becomes false, `error` is set, and `view` stays null. Line 875 does `if (!view) return null;` BEFORE rendering `{error && <div className='admin-alert error'>{error}</div>}` at line 889, leaving admins with an empty white canvas.", "fixSuggestion": "Render the error banner and a Retry button when `error && !view` instead of returning null."},
+    {"id": "FE-BUG-05", "agent": "frontend-auditor", "severity": "high", "area": "AdminGraph / State Sync", "file": "Frontend/src/pages/AdminGraph.jsx", "line": 365, "title": "'Saved & synced!' confirmation is instantly erased by the selection/view effect", "detail": "handleSaveDraft() calls `setSaveMsg('Saved & synced!')` at line 865 and immediately awaits `loadGraph()` at line 866. Updating `graph` recomputes `view`, triggering `useEffect([selection, view])` at line 364 which executes `setSaveMsg('')`, wiping out the confirmation before the user can read it.", "fixSuggestion": "Only clear `saveMsg` when `selection` identity (`selection?.type`, `selection?.id`) changes, not when `view` refreshes after saving."},
+    {"id": "FE-BUG-06", "agent": "frontend-auditor", "severity": "high", "area": "QM Hierarchy / Validation", "file": "Frontend/src/pages/AdminPage.jsx", "line": 239, "title": "Both AdminPage and AdminGraph allow null/Unassigned Programme HOD despite required:true", "detail": "Programme.js marks `hodId` as `required: true`. AdminPage.jsx:239 converts empty `hodId` to `null` (with an 'Unassigned' option at line 1023), and AdminGraph.jsx:792 sends `hodId: draft.hodId || null` while populating the HOD select only from currently expanded `view.teachers`. Saving fails with HTTP 400 or misdisplays HOD as 'Unassigned'.", "fixSuggestion": "Make HOD required in both forms and load all active faculty (e.g. from /api/admin/users?role=faculty or include faculty list in /api/admin/graph) instead of relying on expanded `view.teachers`."},
+    {"id": "FE-BUG-07", "agent": "frontend-auditor", "severity": "high", "area": "ICA / Error Handling", "file": "Frontend/src/pages/IcaPage.jsx", "line": 80, "title": "Student ICA fetch ignores res.ok and silently turns errors into empty state", "detail": "Lines 80-84 call `fetch('/api/student/ica').then(r => r.json()).then(data => setStudentRows(data.records || []))` without checking `r.ok`, so 401/403/500 responses display 'No ICA marks recorded yet.' instead of an error alert.", "fixSuggestion": "Check `r.ok`, parse JSON safely, and call `setErr(data.message || 'Failed to load ICA marks')` when `!r.ok`."},
+    {"id": "FE-BUG-08", "agent": "frontend-auditor", "severity": "high", "area": "Theme / Dark Mode", "file": "Frontend/src/pages/AdminGraph.css", "line": 234, "title": "Hardcoded #ffffff background on lineage tree breaks dark mode readability", "detail": "`.drawer-lineage.lineage-tree` sets `background: #ffffff;` instead of a CSS variable. In dark mode, light accent links (`#6bc0ff`) sit on stark white (poor contrast) and the active node (`var(--bg-card)` `#16263b`) renders as a dark slab inside a white box.", "fixSuggestion": "Replace `background: #ffffff;` with `background: var(--bg-chrome);` (or `var(--bg-subtle);`)."},
+    {"id": "FE-BUG-09", "agent": "frontend-auditor", "severity": "high", "area": "ESLint / React Hooks", "file": "Frontend/src/pages/AdminPage.jsx", "line": 333, "title": "ESLint fails with 29 errors / 4 warnings including 11 duplicated unused getAllItemFields blocks", "detail": "npm.cmd run lint exits 1 with 33 problems: 11 duplicated unused `getAllItemFields` declarations in AdminPage.jsx (lines 333, 848, 911, 951, 991, 1038, 1078, 1126, 1184, 1251, 1342), 5 other unused vars/props, 13 `react-hooks/set-state-in-effect` errors, and 4 `react-hooks/exhaustive-deps` warnings.", "fixSuggestion": "Delete the 11 duplicated `getAllItemFields` blocks and unused `renderDetails`/`NODE_TAB_MAP`/unused props/state, memoize `authHeaders` in IcaPage.jsx, and move synchronous loading resets inside async handlers."},
+    {"id": "FE-BUG-10", "agent": "frontend-auditor", "severity": "medium", "area": "FacultyDashboard / Error Handling", "file": "Frontend/src/pages/FacultyDashboard.jsx", "line": 551, "title": "Allocation load failure is hidden because error alert only mounts inside selectedAllocation panel", "detail": "If GET /api/faculty/allocations fails, `programmes` remains `[]`, so `selectedAllocation` is null and line 418 renders 'No teaching allocations found for your account.' while the error banner at line 551 never renders.", "fixSuggestion": "Render `{error && <div className='alert-error'>{error}</div>}` above the `loadingAllocations` / `programmes.length === 0` conditional inside `<main className='faculty-content'>`."},
+    {"id": "FE-BUG-11", "agent": "frontend-auditor", "severity": "medium", "area": "StudentDashboard / Error Handling", "file": "Frontend/src/pages/StudentDashboard.jsx", "line": 100, "title": "Failed attendance-details fetch replaces entire dashboard and sticks on tab switch", "detail": "When GET /api/student/attendance-details fails, line 100 sets the shared `error` state. Line 172 checks `error ? ...` above both tabs, wiping out the Overview view too; switching back to 'Course Overview' never clears `error`.", "fixSuggestion": "Track `detailsError` separately from dashboard `error` (or clear `error` when switching tabs) so Overview stays usable and retryable."},
+    {"id": "FE-BUG-12", "agent": "frontend-auditor", "severity": "medium", "area": "AdminPage / UX", "file": "Frontend/src/pages/AdminPage.css", "line": 297, "title": "Validation/API errors render behind open modal backdrop (z-index 60)", "detail": "submitEditor(), submitMoveStudent(), and submitReassign() display errors via the page-level `.admin-alert.error` banner, which sits behind `.admin-modal-backdrop` (`position: fixed; inset: 0; z-index: 60`).", "fixSuggestion": "Add modal-scoped error state inside editor/move/reassign modals and render the alert directly above `.modal-actions`."},
+    {"id": "FE-BUG-13", "agent": "frontend-auditor", "severity": "medium", "area": "AdminPage / Data Sync", "file": "Frontend/src/pages/AdminPage.jsx", "line": 159, "title": "Overview count chips never refresh after create/edit/delete/restore mutations", "detail": "loadOverview() is called only on mount (line 159). handleSoftDelete(), handleRestore(), and submitEditor() leave the 12 overview count chips stale until full page reload.", "fixSuggestion": "Call `loadOverview()` alongside `loadTab()` and `loadLookups()` after every create, soft-delete, and restore mutation."},
+    {"id": "FE-BUG-14", "agent": "frontend-auditor", "severity": "medium", "area": "AdminPage / Layout", "file": "Frontend/src/pages/AdminPage.css", "line": 87, "title": "Overview banner grid has 11 columns for 12 collections, stranding ICA on row 2", "detail": "Adding the Organizations collection increased OVERVIEW_META to 12 items, but `.admin-overview-banner` still sets `grid-template-columns: repeat(11, minmax(0, 1fr))` on >1100px viewports, wrapping 'ICA' alone onto row 2.", "fixSuggestion": "Update to `repeat(12, minmax(0, 1fr))` or `repeat(auto-fit, minmax(120px, 1fr))`."},
+    {"id": "FE-BUG-15", "agent": "frontend-auditor", "severity": "medium", "area": "Responsive / Overflow", "file": "Frontend/src/components/AppShell.css", "line": 8, "overlap": "Also in VIS-BUG-02", "title": "Top navigation bar overflows horizontally on mobile (390px viewport)", "detail": "`.app-topbar` has fixed `height: 60px`, `padding: 0 24px`, no `flex-wrap`, and no `@media` query. ~575px admin / ~507px student-faculty content overflows a 390px mobile viewport.", "fixSuggestion": "Add a `@media (max-width: 720px)` rule allowing `height: auto`, `flex-wrap: wrap`, tighter horizontal padding/gaps, or a collapsible menu."},
+    {"id": "FE-BUG-16", "agent": "frontend-auditor", "severity": "medium", "area": "AdminGraph / Editing", "file": "Frontend/src/pages/AdminGraph.jsx", "line": 820, "title": "Subject/Offering and Student dual-request saves are non-atomic and drop backend errors", "detail": "Offering edit fires `Promise.all([PATCH subject, PATCH offering])` and discards both response bodies with generic `'Failed to update subject/offering'`. Student edit runs `PATCH users` then `POST move-student` sequentially; partial failure mutates without refreshing. Also omits `institutionId`, `collegeId`, `address`, and `status` inputs.", "fixSuggestion": "Parse and surface exact server error messages from both responses, refresh graph state on partial failure, and expose `institutionId`, `collegeId`, `address`, and `status` inputs."},
+    {"id": "FE-BUG-17", "agent": "frontend-auditor", "severity": "medium", "area": "AdminGraph / UX & State", "file": "Frontend/src/pages/AdminGraph.jsx", "line": 1259, "title": "Clicking a canvas student chip doesn't exit edit mode, and collapsing a parent leaves stale drawer", "detail": "Canvas student chip onClick at line 1259 calls `setSelection(...)` without `setIsEditing(false)`. Also collapsing a parent node via `−` hides its children from `view`, yet `useEffect` leaves the old `draft` open in the drawer.", "fixSuggestion": "Call `setIsEditing(false)` at line 1259, and clear `selection`/`draft` if the selected node is no longer present in `view`."},
+    {"id": "FE-BUG-18", "agent": "frontend-auditor", "severity": "medium", "area": "AdminPage / Validation", "file": "Frontend/src/pages/AdminPage.jsx", "line": 894, "title": "User, Attendance, and ICA forms miss model-level validation & fields", "detail": "User form doesn't require `designation` for faculty or `programmeId` for non-admins, omits `address`, allows <6 char passwords on edit. Attendance `hours` caps at `max={2}` with raw ISO inputs. ICA omits `programmeId`/`teacherId`/`academicYear`/`semester` and leaves `marksAwarded` editable when `ABSENT`.", "fixSuggestion": "Enforce conditional `required` and `minLength={6}`, add `address`, use `datetime-local` inputs with auto-computed `hours`, expose missing ICA fields, and disable `marksAwarded` when `status === 'ABSENT'`."},
+    {"id": "FE-BUG-19", "agent": "frontend-auditor", "severity": "medium", "area": "Auth / Session Resilience", "file": "Frontend/src/App.jsx", "line": 67, "title": "Transient network or 5xx error on /api/auth/me deletes valid JWT from localStorage", "detail": "Lines 54-69 treat any fetch rejection or non-2xx response (including 502/503 or offline) as invalid auth and call `localStorage.removeItem(TOKEN_KEY)`.", "fixSuggestion": "Remove the stored token only on HTTP 401/403; on network/5xx errors, keep the token and display a retryable connection error state."},
+    {"id": "FE-BUG-20", "agent": "frontend-auditor", "severity": "medium", "area": "LoginPage / Error Handling", "file": "Frontend/src/pages/LoginPage.jsx", "line": 20, "overlap": "Also in VIS-BUG-11", "title": "Failed captcha fetch is silently swallowed, leaving 'Loading...' indefinitely", "detail": "fetchCaptcha() catches errors with an empty block (lines 27-29) and never sets an error state if `/api/auth/captcha` fails or returns non-JSON.", "fixSuggestion": "Set a captcha-specific error/retry state (e.g. 'Unavailable — click Refresh') and catch non-JSON responses."},
+    {"id": "FE-BUG-21", "agent": "frontend-auditor", "severity": "medium", "area": "CSS Architecture / Coupling", "file": "Frontend/src/pages/IcaPage.jsx", "line": 120, "title": "IcaPage and AdminGraph rely on AdminPage.css leaking globally; .legend-row collides", "detail": "IcaPage and AdminGraph reuse `.admin-alert`/`.admin-action-btn`/`.admin-muted`/`.mini-btn` defined only in AdminPage.css; StudentDashboard uses `.bar-threshold` from Charts.css; `.legend-row` collides between Charts.css:55 and StudentDashboard.css:117.", "fixSuggestion": "Extract shared utility classes into index.css or a shared stylesheet, and scope `.legend-row` per component."},
+    {"id": "FE-BUG-22", "agent": "frontend-auditor", "severity": "medium", "area": "Dark Mode / Styling", "file": "Frontend/src/pages/IcaPage.jsx", "line": 161, "title": "IcaPage number input and table selects/inputs lack theme styling", "detail": "IcaPage.css only styles `.ica-toolbar select`. The Max Marks input (161) and per-row status `<select>` (196) / marks `<input>` (213) use browser defaults, rendering bright white boxes in dark mode.", "fixSuggestion": "Style `.ica-toolbar input`, `.ica-table select`, and `.ica-table input` using `var(--bg-input)`, `var(--text-primary)`, and `var(--border-strong)`."},
+    {"id": "FE-BUG-23", "agent": "frontend-auditor", "severity": "medium", "area": "Routing / Access Control", "file": "Frontend/src/App.jsx", "line": 115, "title": "No URL canonicalization/redirect on unauthorized or unknown routes", "detail": "Unauthenticated users on protected URLs see LoginPage while URL stays unchanged; non-admins on `/admin` see dashboard with AppShell highlighting 'Attendance'. ResetPassword uses React state instead of URL route.", "fixSuggestion": "Redirect unauthorized or unknown paths to `homePath` (or `/`), remove `/admin` from AppShell `isAttendance` for non-admins, and consider routing `/reset-password`."},
+    {"id": "FE-BUG-24", "agent": "frontend-auditor", "severity": "medium", "area": "AdminGraph / Data Matching", "file": "Frontend/src/pages/AdminGraph.jsx", "line": 249, "title": "Unlinked programmes hidden and offerings matched without academicYear/semester", "detail": "Line 249 hides any programme lacking `collegeId`. Offering-to-allocation matching (lines 117, 268, 697) checks only `programmeId && subjectId`, cross-linking edges across years/semesters.", "fixSuggestion": "Include `academicYear` and `semester` in offering/allocation keys, and optionally render unassigned programmes under an 'Unassigned College' bucket."},
+    {"id": "FE-BUG-25", "agent": "frontend-auditor", "severity": "medium", "area": "Accessibility", "file": "Frontend/src/pages/IcaPage.jsx", "line": 127, "title": "Unlabeled selects/inputs, incomplete ARIA tabs, and non-keyboard graph nodes", "detail": "IcaPage has unlabeled allocation/exam/status selects and marks inputs. StudentDashboard tabs lack `role='tab'`/`aria-selected`. AppShell nav lacks `aria-current='page'`. AdminGraph nodes lack keyboard handlers; AdminPage modals lack `role='dialog'`/`aria-modal`/Escape.", "fixSuggestion": "Add `aria-label` or `<label htmlFor>` to all form controls, complete ARIA tab attributes, add `aria-current`, keyboard focus/Enter handlers on graph nodes, and modal dialog ARIA + Escape handling."},
+    {"id": "FE-BUG-26", "agent": "frontend-auditor", "severity": "low", "area": "Threshold Consistency", "file": "Frontend/src/pages/StudentDashboard.jsx", "line": 7, "title": "Color status bands (>=85 green, >=65 yellow, <65 red) conflict with 75% defaulter rule", "detail": "getStatusClass() marks 65%–74.99% attendance as yellow rather than red, conflicting with the 75% threshold line, getAttendanceHint(), and FacultyDashboard defaulters report (<75%).", "fixSuggestion": "Align red/yellow thresholds with 75% (e.g. `<75` red, `75–84.99` yellow, `>=85` green)."},
+    {"id": "FE-BUG-27", "agent": "frontend-auditor", "severity": "low", "area": "FacultyDashboard / UX", "file": "Frontend/src/pages/FacultyDashboard.jsx", "line": 139, "title": "Manual lecture duration overwritten on start-time change; midnight wrap; hardcoded divisions", "detail": "Effect at line 139 resets endTimeStr on startTimeStr change. `addHoursToTime` wraps past 24:00 (23:00 -> 00:00). Division filter pills hardcode `Div A/B/C`. Student buttons show only last 3 SAP digits.", "fixSuggestion": "Adjust endTime only when switching allocation (or preserve delta), clamp at 23:59 or bump date, derive divisions dynamically, and show full SAP ID on hover/card."},
+    {"id": "FE-BUG-28", "agent": "frontend-auditor", "severity": "low", "area": "AdminPage / Formatting & Search", "file": "Frontend/src/pages/AdminPage.jsx", "line": 171, "title": "Raw JSON search matches internal IDs/keys; date formatter misses startTime/endTime/deletedAt", "detail": "Search uses `JSON.stringify(item).toLowerCase().includes(q)` so queries like 'id' or 'true' match all records. Date formatter leaves `startTime`, `endTime`, `deletedAt`, `lastLoginAt`, `enrolledAt` raw ISO; object fallback omits `organizationCode`.", "fixSuggestion": "Search over rendered field values instead of raw JSON keys, format all timestamp fields consistently, and add `v.organizationCode` to object formatter."},
+    {"id": "FE-BUG-29", "agent": "frontend-auditor", "severity": "low", "area": "AdminPage / Lookup Edge Cases", "file": "Frontend/src/pages/AdminPage.jsx", "line": 117, "title": "Lookups exclude soft-deleted parents/students, causing raw ObjectIds and missing <option>", "detail": "loadLookups() omits `includeDeleted=true` and filters `!u.isDeleted`. In Attendance edit mode, soft-deleted students display as raw ObjectIds. Editing a record referencing a soft-deleted parent shows an unmatched select value.", "fixSuggestion": "Populate `records.studentId` on backend or include soft-deleted entries labeled '(deleted)' inside edit-mode selects."},
+    {"id": "FE-BUG-30", "agent": "frontend-auditor", "severity": "low", "area": "Responsive / Popover", "file": "Frontend/src/pages/FacultyDashboard.css", "line": 83, "title": "Defaulters popover anchored right:0 can clip left on narrow mobile screens", "detail": "When `.faculty-topbar` wraps `.topbar-actions` onto its own left-aligned row on narrow screens, `.defaulters-popover` (`right: 0; width: min(440px, 90vw)`) extends leftward beyond the viewport edge.", "fixSuggestion": "Switch to `left: 0; right: auto;` or centered fixed modal/drawer on `@media (max-width: 640px)`."},
+    {"id": "FE-BUG-31", "agent": "frontend-auditor", "severity": "low", "area": "AdminGraph / Read-only Detail & Dead Code", "file": "Frontend/src/pages/AdminGraph.jsx", "line": 1378, "title": "Raw parent ObjectIds shown in detail table; unused NODE_TAB_MAP/progFilter/search/onNavigate", "detail": "detailRows displays raw `organizationId`, `institutionId`, and `collegeId` strings instead of parent codes/names. NODE_TAB_MAP, onNavigate, setProgFilter, setSearch, and `Boolean(off)` are dead code. Line 345 uses `Boolean(draft)` in useEffect deps.", "fixSuggestion": "Look up parent codes/names for the detail table, extract `const hasDraft = Boolean(draft);`, and remove dead state/constants."},
+    {"id": "FE-BUG-32", "agent": "frontend-auditor", "severity": "low", "area": "Charts / Reusable Component", "file": "Frontend/src/components/Charts.jsx", "line": 124, "title": "LineChart hardcodes 75 threshold regardless of max; BarChart and LineChart are unused", "detail": "LineChart computes `thresholdY` with literal `75` and renders literal `'75% dashed line'` even if a caller passes a custom `max`. Neither BarChart nor LineChart is currently imported anywhere.", "fixSuggestion": "Accept an optional `threshold = 75` prop on LineChart and format axis label dynamically (or remove unused exports)."},
+    {"id": "FE-BUG-33", "agent": "frontend-auditor", "severity": "low", "area": "Metadata & Dead Code", "file": "Frontend/index.html", "line": 7, "overlap": "Also in VIS-BUG-04", "title": "Document title is default 'frontend'; dead hidden <nav> and 25 unused CSS selectors", "detail": "index.html:7 still has `<title>frontend</title>`. AdminPage.jsx:380 renders `<nav className='admin-tabs' style={{ display: 'none' }} />`. 25 CSS selectors across 8 files are unused. ResetPassword.jsx:149 uses a realistic-looking seeded email as placeholder.", "fixSuggestion": "Update `<title>` to 'SVKM Academic Portal', remove dead `<nav>` and unused CSS classes, and use a generic placeholder like `name@svkm.edu.in`."},
+    {"id": "FE-BUG-34", "agent": "frontend-auditor", "severity": "low", "area": "App.jsx / Robustness", "file": "Frontend/src/App.jsx", "line": 126, "title": "Unguarded user.role.toUpperCase() fallback and unguarded res.json() across pages", "detail": "Fallback branch accesses `user.role.toUpperCase()` without optional chaining. Pages other than AdminPage call `res.json()` directly without handling non-JSON error responses (e.g. proxy 502 HTML).", "fixSuggestion": "Use `String(user?.role || '').toUpperCase()` and create a shared `apiFetch` helper with `res.json().catch(() => ({}))` and consistent `res.ok` checks."},
+
+    {"id": "VIS-BUG-01", "agent": "visual-qa", "severity": "high", "area": "Contrast (Dark Mode)", "file": "Frontend/src/pages/LoginPage.css", "line": 213, "title": "Primary submit button fails WCAG AA contrast in dark mode (1.98:1 default, 2.56:1 hover)", "detail": ".submit-btn hardcodes color: #ffffff against background: var(--accent). In dark mode (index.css:77-78), --accent becomes #6bc0ff (1.98:1 contrast with white) and --accent-hover becomes #38a8ff (2.56:1). Impacts Sign In and all three ResetPassword CTAs.", "fixSuggestion": "Define --on-accent: #ffffff in :root and --on-accent: #0f1c2e in :root[data-theme='dark'] (~8.65:1 on #6bc0ff), and set color: var(--on-accent) on .submit-btn."},
+    {"id": "VIS-BUG-02", "agent": "visual-qa", "severity": "medium", "area": "Responsive Layout", "file": "Frontend/src/components/AppShell.css", "line": 8, "overlap": "Also in FE-BUG-15", "title": "Sticky topbar has no mobile responsive rules and overflows at 390px viewport", "detail": ".app-topbar enforces fixed height: 60px, padding: 0 24px, and gap: 16px without @media queries or wrapping. For admins, all nav items + 64px ThemeToggle + Logout exceed 342px inner width on 390px mobile.", "fixSuggestion": "Add @media (max-width: 768px) rules using min-height: 60px, height: auto, tighter padding/gaps, and either flex-wrap into two rows or a collapsible mobile menu."},
+    {"id": "VIS-BUG-03", "agent": "visual-qa", "severity": "medium", "area": "Responsive Layout", "file": "Frontend/src/components/ThemeToggle.css", "line": 30, "title": "Floating ThemeToggle can overlap Login/Reset card on short or narrow viewports", "detail": ".theme-toggle.is-floating sits fixed at top: 20px; right: 24px (y: 20-54px, z-index: 60), while .login-container only sets padding: 24px. Short viewports or tall error/OTP states can collide with the toggle.", "fixSuggestion": "Reserve top clearance on .login-container (e.g., padding-top: 72px on small/short viewports) or render the toggle inside a dedicated top bar row above the card."},
+    {"id": "VIS-BUG-04", "agent": "visual-qa", "severity": "medium", "area": "Branding", "file": "Frontend/index.html", "line": 7, "overlap": "Also in FE-BUG-33", "title": "Default Vite document title ('frontend') and stock Vite favicon remain", "detail": "Browser tab renders 'frontend' instead of 'SVKM Academic Portal', and Frontend/public/favicon.svg is still the default purple/blue Vite lightning bolt icon.", "fixSuggestion": "Change <title> to 'SVKM Academic Portal' and replace public/favicon.svg with an SVKM portal icon."},
+    {"id": "VIS-BUG-05", "agent": "visual-qa", "severity": "medium", "area": "Routing / Navigation", "file": "Frontend/src/App.jsx", "line": 93, "title": "Unauthenticated protected routes do not redirect URL; ResetPassword lacks route history; unknown route stub", "detail": "Direct visits to /admin, /admin/graph, /ica, or /profile while logged out render LoginPage in-place without updating the URL path. ResetPassword is toggled via local state so browser Back exits the app. Unknown authenticated paths render a bare <h1>Dashboard</h1> card.", "fixSuggestion": "Normalize/redirect unauthenticated protected URLs to /login, wire /reset-password into pushState/popstate handling, and add a clear 404/return button for unknown authenticated paths."},
+    {"id": "VIS-BUG-06", "agent": "visual-qa", "severity": "low", "area": "Contrast (Non-Text UI)", "file": "Frontend/src/index.css", "line": 71, "title": "Dark-mode input border contrast is 2.55:1 (below WCAG 1.4.11 3:1 threshold)", "detail": "LoginPage.css:104 uses var(--border-strong) (#475e75) on var(--bg-input) (#0f1c2e), resulting in a 2.55:1 non-text boundary contrast ratio in dark mode.", "fixSuggestion": "Lighten dark-mode --border-strong to #5b7691 (~3.62:1 on #0f1c2e) or similar."},
+    {"id": "VIS-BUG-07", "agent": "visual-qa", "severity": "low", "area": "Accessibility", "file": "Frontend/src/pages/LoginPage.jsx", "line": 144, "title": "Focus-visible, ARIA live/current, and empty-form validation feedback gaps", "detail": "LoginPage.css:113-116 removes native outline without :focus-visible rings; AppShell omits aria-current='page'; captchaQuestion lacks aria-live='polite' and #captchaInput lacks aria-describedby; notices omit role='status'; native required preempts custom inline .login-error.", "fixSuggestion": "Add visible :focus-visible rings, aria-current='page', role='status'/aria-live='polite', aria-describedby on #captchaInput, and consider noValidate for consistent inline error presentation."},
+    {"id": "VIS-BUG-08", "agent": "visual-qa", "severity": "low", "area": "UX / Mobile Wrap", "file": "Frontend/src/pages/ResetPassword.jsx", "line": 145, "title": "ResetPassword email header lacks wrapping and password fields omit autoComplete/visibility toggle", "detail": "Step 2 interpolates raw email inside .login-header p without overflow-wrap: anywhere (overflow risk on 390px screens). Step 3 inputs omit autoComplete='new-password' and show/hide toggle.", "fixSuggestion": "Add overflow-wrap: anywhere on .login-header p, set autoComplete='new-password' on both inputs, and add a show/hide toggle button matching LoginPage."},
+    {"id": "VIS-BUG-09", "agent": "visual-qa", "severity": "low", "area": "Motion Accessibility", "file": "Frontend/src/components/ThemeToggle.css", "line": 102, "title": "No prefers-reduced-motion fallback for infinite twinkle animation and spring toggle", "detail": "ThemeToggle runs a continuous 2s infinite ease-in-out twinkle animation in dark mode and a 0.48s overshoot cubic-bezier thumb transition regardless of reduced-motion preferences.", "fixSuggestion": "Wrap decorative animations and transitions with @media (prefers-reduced-motion: reduce) { animation: none; transition-duration: 0.01ms; }."},
+    {"id": "VIS-BUG-10", "agent": "visual-qa", "severity": "low", "area": "Typography", "file": "Frontend/src/index.css", "line": 47, "title": "Primary font family '72 Brand Variable' / '72' is never loaded", "detail": "index.css declares SAP's '72 Brand Variable', '72' fonts with no @font-face or stylesheet link in Frontend/index.html, causing fallback to platform-dependent system fonts.", "fixSuggestion": "Either load the intended webfont cleanly (self-hosted or CDN) or update the stack to the system/Inter fonts actually shipped."},
+    {"id": "VIS-BUG-11", "agent": "visual-qa", "severity": "low", "area": "Error State UX", "file": "Frontend/src/pages/LoginPage.jsx", "line": 18, "overlap": "Also in FE-BUG-20", "title": "Silent catch in fetchCaptcha() leaves CAPTCHA stuck on 'Loading...' during outage", "detail": "If /api/auth/captcha fails or returns non-JSON, fetchCaptcha() silently swallows the exception and displays 'Loading...' indefinitely.", "fixSuggestion": "Track a captchaError state, check res.ok before parsing JSON, and display 'Unavailable — click Refresh' when loading fails."},
+    {"id": "VIS-BUG-12", "agent": "visual-qa", "severity": "low", "area": "CSS Hygiene", "file": "Frontend/src/pages/LoginPage.css", "line": 54, "title": "Dead CSS selectors remain in LoginPage.css and App.css", "detail": "LoginPage.css:54-83 defines unused .role-switcher/.role-btn rules; App.css:43-52 defines unused .sap-line/.meta-line rules.", "fixSuggestion": "Remove obsolete selectors once confirmed unused across all pages."}
+  ]
+}
+  </script>
+
+  <script>
+    (function () {
+      const DATA = JSON.parse(document.getElementById('qa-data').textContent);
+      const root = document.documentElement;
+      const STORAGE_KEY = 'svkm_qa_theme';
+
+      function esc(str) {
+        return String(str == null ? '' : str)
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
+      function applyTheme(t) {
+        root.setAttribute('data-theme', t);
+        document.getElementById('themeIcon').textContent = t === 'dark' ? '☀️' : '🌙';
+        document.getElementById('themeLabel').textContent = t === 'dark' ? 'Light' : 'Dark';
+      }
+      const savedTheme = (() => { try { return localStorage.getItem(STORAGE_KEY); } catch { return null; } })();
+      const prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+      applyTheme(savedTheme === 'dark' || savedTheme === 'light' ? savedTheme : (prefersDark ? 'dark' : 'light'));
+      document.getElementById('themeToggle').addEventListener('click', () => {
+        const next = root.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+        applyTheme(next);
+        try { localStorage.setItem(STORAGE_KEY, next); } catch {}
+      });
+
+      const toast = document.getElementById('toast');
+      let toastTimer;
+      function showToast(msg) {
+        toast.textContent = msg;
+        toast.classList.add('show');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => toast.classList.remove('show'), 1800);
+      }
+
+      // Status Donut Chart (inline SVG)
+      (function renderDonut() {
+        const counts = [
+          { key: 'pass', label: 'Pass', value: 11, color: '#12b76a' },
+          { key: 'fail', label: 'Fail', value: 34, color: '#f04438' },
+          { key: 'warn', label: 'Warn', value: 24, color: '#f79009' },
+          { key: 'perm', label: 'Perm Timeout', value: 6, color: '#7a5af8' },
+          { key: 'cap', label: 'CAPTCHA Gate', value: 6, color: '#667085' }
+        ];
+        const total = counts.reduce((s, c) => s + c.value, 0);
+        const r = 68, cx = 92, cy = 92, circ = 2 * Math.PI * r;
+        let offset = 0;
+        const arcs = counts.map((c) => {
+          const len = (c.value / total) * circ;
+          const svg = '<circle cx="' + cx + '" cy="' + cy + '" r="' + r + '" fill="none" stroke="' + c.color +
+            '" stroke-width="26" stroke-dasharray="' + len.toFixed(2) + ' ' + (circ - len).toFixed(2) +
+            '" stroke-dashoffset="' + (-offset).toFixed(2) + '" transform="rotate(-90 ' + cx + ' ' + cy + ')"><title>' +
+            esc(c.label + ': ' + c.value + ' (' + ((c.value / total) * 100).toFixed(1) + '%)') + '</title></circle>';
+          offset += len;
+          return svg;
+        }).join('');
+        const legend = counts.map((c) =>
+          '<div class="legend-item"><span class="legend-left"><span class="swatch" style="background:' + c.color + '"></span>' +
+          '<span>' + esc(c.label) + '</span></span><strong>' + c.value + ' (' + ((c.value / total) * 100).toFixed(1) + '%)</strong></div>'
+        ).join('');
+        document.getElementById('statusDonut').innerHTML =
+          '<svg width="184" height="184" viewBox="0 0 184 184" role="img" aria-label="Check status breakdown donut chart">' +
+          arcs +
+          '<text x="' + cx + '" y="' + (cy - 4) + '" text-anchor="middle" font-size="28" font-weight="800" fill="var(--text)">' + total + '</text>' +
+          '<text x="' + cx + '" y="' + (cy + 16) + '" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--text-muted)">CHECKS</text>' +
+          '</svg><div class="legend">' + legend + '</div>';
+      })();
+
+      // Bugs by Severity & Agent Stacked Horizontal Bar Chart
+      (function renderSeverityChart() {
+        const rows = [
+          { sev: 'Critical', api: 2, fe: 1, vis: 0 },
+          { sev: 'High', api: 11, fe: 8, vis: 1 },
+          { sev: 'Medium', api: 10, fe: 16, vis: 4 },
+          { sev: 'Low', api: 8, fe: 9, vis: 7 }
+        ];
+        const max = 32;
+        const barW = 280, x0 = 76, rowH = 40;
+        const svgRows = rows.map((r, i) => {
+          const y = 26 + i * rowH;
+          const total = r.api + r.fe + r.vis;
+          let x = x0;
+          const segs = [
+            { val: r.api, color: '#d92d20', name: 'API/DB' },
+            { val: r.fe, color: '#0057d2', name: 'Frontend' },
+            { val: r.vis, color: '#7a5af8', name: 'Visual QA' }
+          ].map((s) => {
+            if (!s.val) return '';
+            const w = (s.val / max) * barW;
+            const out = '<rect x="' + x.toFixed(1) + '" y="' + y + '" width="' + w.toFixed(1) + '" height="22" rx="3" fill="' + s.color + '"><title>' +
+              esc(r.sev + ' · ' + s.name + ': ' + s.val) + '</title></rect>' +
+              (w >= 18 ? '<text x="' + (x + w / 2).toFixed(1) + '" y="' + (y + 15) + '" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">' + s.val + '</text>' : '');
+            x += w;
+            return out;
+          }).join('');
+          return '<text x="68" y="' + (y + 15) + '" text-anchor="end" font-size="12.5" font-weight="700" fill="var(--text)">' + r.sev + '</text>' +
+            '<rect x="' + x0 + '" y="' + y + '" width="' + barW + '" height="22" rx="4" fill="var(--bg-surface)" stroke="var(--border)" stroke-width="1"/>' +
+            segs +
+            '<text x="' + (x + 8).toFixed(1) + '" y="' + (y + 15) + '" font-size="12" font-weight="700" fill="var(--text-muted)">' + total + '</text>';
+        }).join('');
+        document.getElementById('severityChart').innerHTML =
+          '<svg viewBox="0 0 420 205" width="420" height="205" role="img" aria-label="Bugs by severity stacked by agent">' +
+          svgRows +
+          '<g transform="translate(76, 188)" font-size="11.5" font-weight="600" fill="var(--text-muted)">' +
+          '<rect x="0" y="-9" width="10" height="10" rx="2" fill="#d92d20"/><text x="15" y="0">API/DB (31)</text>' +
+          '<rect x="100" y="-9" width="10" height="10" rx="2" fill="#0057d2"/><text x="115" y="0">Frontend (34)</text>' +
+          '<rect x="215" y="-9" width="10" height="10" rx="2" fill="#7a5af8"/><text x="230" y="0">Visual QA (12)</text>' +
+          '</g></svg>';
+      })();
+
+      // Suite stacked bars
+      document.getElementById('suiteBars').innerHTML = DATA.suites.map((s) => {
+        const seg = (val, color, lbl) => val ? '<div class="stacked-seg" style="width:' + ((val / s.total) * 100).toFixed(2) + '%;background:' + color + '" title="' + esc(lbl + ': ' + val) + '"></div>' : '';
+        return '<div><div class="suite-row-head"><span>' + esc(s.name) + '</span><span>' +
+          s.pass + ' pass · ' + s.fail + ' fail · ' + s.warn + ' warn' +
+          (s.perm ? ' · ' + s.perm + ' perm-blocked' : '') +
+          (s.cap ? ' · ' + s.cap + ' captcha-gated' : '') +
+          ' (' + s.total + ')</span></div>' +
+          '<div class="stacked-track">' +
+          seg(s.pass, '#12b76a', 'Pass') +
+          seg(s.fail, '#f04438', 'Fail') +
+          seg(s.warn, '#f79009', 'Warn') +
+          seg(s.perm, '#7a5af8', 'Permission Timeout') +
+          seg(s.cap, '#667085', 'CAPTCHA Gate') +
+          '</div></div>';
+      }).join('');
+
+      // DB Counts table
+      document.getElementById('dbCountsBody').innerHTML = DATA.dbCounts.map((d) => {
+        const visiblePct = d.truncated > 0 ? Math.max(2, 100 - d.truncated) : 100;
+        const badge = d.truncated > 0
+          ? '<span class="pill fail">-' + d.truncated + '% hidden</span>'
+          : '<span class="pill pass">Safe</span>';
+        return '<tr><td class="mono">' + esc(d.collection) + '</td><td><strong>' + d.expected.toLocaleString() +
+          '</strong> <span style="color:var(--text-soft);font-size:11.5px;">(' + esc(d.note) + ')</span></td><td class="mono">' +
+          esc(d.limit) + '</td><td><div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><div class="trunc-bar' +
+          (d.truncated > 0 ? '' : ' safe') + '"><div class="trunc-fill" style="width:' + visiblePct.toFixed(1) + '%"></div></div>' +
+          badge + '</div></td></tr>';
+      }).join('');
+
+      // Screenshots / planned captures / authenticated screens
+      const plannedGrid = document.getElementById('plannedCapturesGrid');
+      if (DATA.screenshots.length > 0) {
+        plannedGrid.innerHTML = DATA.screenshots.map((s) =>
+          '<div class="screen-card clickable" data-src="screenshots/' + esc(s.filename) + '" data-cap="' + esc(s.filename + ' · ' + s.viewport + ' · ' + s.theme) + '">' +
+          '<img class="screen-thumb" src="screenshots/' + esc(s.filename) + '" alt="' + esc(s.filename) + '">' +
+          '<div class="mono" style="font-weight:700;">' + esc(s.filename) + '</div>' +
+          '<div style="font-size:12px;color:var(--text-muted);">' + esc(s.viewport + ' · ' + s.theme + ' · ' + s.route) + '</div></div>'
+        ).join('');
+      } else {
+        plannedGrid.innerHTML = DATA.plannedCaptures.map((s) =>
+          '<div class="screen-card">' +
+          '<div class="screen-placeholder">No PNG captured<br>60s permission prompt timeout</div>' +
+          '<div class="mono" style="font-weight:700;">screenshots/' + esc(s.filename) + '</div>' +
+          '<div style="font-size:12px;color:var(--text-muted);">' + esc(s.viewport + ' · ' + s.theme + ' · ' + s.route) + '</div>' +
+          '<span class="pill blocked_by_permission_timeout" style="align-self:flex-start;">blocked_by_permission_timeout</span></div>'
+        ).join('');
+      }
+
+      document.getElementById('authScreensGrid').innerHTML = DATA.authScreens.map((s) =>
+        '<div class="screen-card">' +
+        '<div class="screen-placeholder">Auth + math CAPTCHA gate<br>(not bypassed)</div>' +
+        '<div style="font-weight:700;">' + esc(s.screen) + ' <span class="mono" style="color:var(--text-muted);">' + esc(s.route) + '</span></div>' +
+        '<div style="font-size:11.8px;color:var(--text-muted);">' + esc(s.reason) + '</div>' +
+        '<span class="pill blocked_by_captcha_gate" style="align-self:flex-start;">blocked_by_captcha_gate</span></div>'
+      ).join('');
+
+      // Lightbox wiring (ready for relative screenshots/*.png)
+      const lightbox = document.getElementById('lightbox');
+      const lbImg = document.getElementById('lightboxImg');
+      const lbCap = document.getElementById('lightboxCap');
+      function closeLb() { lightbox.classList.remove('open'); lbImg.src = ''; }
+      document.addEventListener('click', (e) => {
+        const card = e.target.closest('.screen-card.clickable');
+        if (card) {
+          lbImg.src = card.dataset.src;
+          lbImg.alt = card.dataset.cap;
+          lbCap.textContent = card.dataset.cap;
+          lightbox.classList.add('open');
+        }
+      });
+      document.getElementById('lightboxClose').addEventListener('click', closeLb);
+      lightbox.addEventListener('click', (e) => { if (e.target === lightbox) closeLb(); });
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && lightbox.classList.contains('open')) closeLb(); });
+
+      // Contrast table
+      document.getElementById('contrastBody').innerHTML = DATA.contrastChecks.map((c) => {
+        const hexFg = /^#[0-9a-f]{3,6}$/i.test(c.foreground) ? c.foreground : '';
+        const hexBg = /^#[0-9a-f]{3,6}$/i.test(c.background) ? c.background : '';
+        return '<tr><td><span class="pill agent">' + esc(c.theme) + '</span></td><td>' + esc(c.element) +
+          '</td><td class="mono">' + (hexFg ? '<span class="color-chip" style="background:' + hexFg + '"></span>' : '') + esc(c.foreground) +
+          '</td><td class="mono">' + (hexBg ? '<span class="color-chip" style="background:' + hexBg + '"></span>' : '') + esc(c.background) +
+          '</td><td class="mono"><strong>' + esc(c.ratio) + '</strong></td><td><span class="pill ' + esc(c.wcagAA) + '">' +
+          (c.wcagAA === 'warn' ? 'warn (<3:1)' : esc(c.wcagAA)) + '</span></td></tr>';
+      }).join('');
+
+      // Lint table
+      document.getElementById('lintBody').innerHTML = DATA.lintIssues.map((l) =>
+        '<tr><td><span class="pill ' + (l.severity === 'error' ? 'fail' : 'warn') + '">' + esc(l.severity) +
+        '</span></td><td class="mono">' + esc(l.ruleId) + '</td><td class="mono">' + esc(l.file + ':' + l.line) +
+        '</td><td>' + esc(l.message) + '</td></tr>'
+      ).join('');
+
+      // Defects Explorer
+      const areaSelect = document.getElementById('areaFilter');
+      [...new Set(DATA.bugs.map((b) => b.area))].sort().forEach((a) => {
+        const opt = document.createElement('option');
+        opt.value = a;
+        opt.textContent = a;
+        areaSelect.appendChild(opt);
+      });
+      const state = { sev: 'all', agent: 'all', area: 'all', q: '' };
+      function renderDefects() {
+        const q = state.q.trim().toLowerCase();
+        const filtered = DATA.bugs.filter((b) => {
+          if (state.sev !== 'all' && b.severity !== state.sev) return false;
+          if (state.agent !== 'all' && b.agent !== state.agent) return false;
+          if (state.area !== 'all' && b.area !== state.area) return false;
+          if (q && !(b.id + ' ' + b.title + ' ' + b.file + ':' + b.line + ' ' + b.area + ' ' + b.detail + ' ' + b.fixSuggestion).toLowerCase().includes(q)) return false;
+          return true;
+        });
+        document.getElementById('defectCount').textContent = 'Showing ' + filtered.length + ' of ' + DATA.bugs.length + ' defects';
+        if (!filtered.length) {
+          document.getElementById('defectGrid').innerHTML = '<div class="empty-state" style="grid-column:1/-1;">No defects match the active filters.</div>';
+          return;
+        }
+        document.getElementById('defectGrid').innerHTML = filtered.map((b) => {
+          const loc = b.file + ':' + b.line;
+          return '<article class="defect-card ' + esc(b.severity) + '">' +
+            '<div class="defect-top">' +
+            '<span class="defect-id">' + esc(b.id) + '</span>' +
+            '<span class="pill ' + esc(b.severity) + '">' + esc(b.severity) + '</span>' +
+            '<span class="pill agent">' + esc(b.agent) + '</span>' +
+            '<span class="pill low">' + esc(b.area) + '</span>' +
+            (b.overlap ? '<span class="pill overlap">' + esc(b.overlap) + '</span>' : '') +
+            '</div>' +
+            '<h3 class="defect-title">' + esc(b.title) + '</h3>' +
+            '<div><button type="button" class="file-ref" data-copy="' + esc(loc) + '" title="Copy file:line">' + esc(loc) + '</button></div>' +
+            '<p class="defect-detail">' + esc(b.detail) + '</p>' +
+            '<div class="defect-fix"><strong>Fix:</strong> ' + esc(b.fixSuggestion) + '</div>' +
+            '</article>';
+        }).join('');
+      }
+      document.getElementById('sevFilters').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-sev]'); if (!btn) return;
+        document.querySelectorAll('#sevFilters .chip-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active'); state.sev = btn.dataset.sev; renderDefects();
+      });
+      document.getElementById('agentFilters').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-agent]'); if (!btn) return;
+        document.querySelectorAll('#agentFilters .chip-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active'); state.agent = btn.dataset.agent; renderDefects();
+      });
+      areaSelect.addEventListener('change', () => { state.area = areaSelect.value; renderDefects(); });
+      document.getElementById('defectSearch').addEventListener('input', (e) => { state.q = e.target.value; renderDefects(); });
+      document.getElementById('defectGrid').addEventListener('click', (e) => {
+        const btn = e.target.closest('.file-ref'); if (!btn) return;
+        const val = btn.dataset.copy;
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(val).then(() => showToast('Copied ' + val), () => showToast(val));
+        } else { showToast(val); }
+      });
+      renderDefects();
+
+      // Checks Matrix
+      const cState = { status: 'all', agent: 'all', q: '' };
+      function statusLabel(s) {
+        if (s === 'blocked_by_permission_timeout') return 'perm timeout';
+        if (s === 'blocked_by_captcha_gate') return 'captcha gate';
+        return s;
+      }
+      function renderChecks() {
+        const q = cState.q.trim().toLowerCase();
+        const filtered = DATA.checks.filter((c) => {
+          if (cState.status !== 'all' && c.status !== cState.status) return false;
+          if (cState.agent !== 'all' && c.agent !== cState.agent) return false;
+          if (q && !(c.id + ' ' + c.agent + ' ' + c.area + ' ' + c.test + ' ' + c.evidence).toLowerCase().includes(q)) return false;
+          return true;
+        });
+        document.getElementById('checkCount').textContent = 'Showing ' + filtered.length + ' of ' + DATA.checks.length + ' checks';
+        document.getElementById('checksBody').innerHTML = filtered.length ? filtered.map((c) =>
+          '<tr><td class="mono"><strong>' + esc(c.id) + '</strong></td><td><span class="pill agent">' + esc(c.agent) +
+          '</span></td><td>' + esc(c.area) + '</td><td>' + esc(c.test) + '</td><td><span class="pill ' + esc(c.status) +
+          '">' + esc(statusLabel(c.status)) + '</span></td><td>' + esc(c.evidence) + '</td></tr>'
+        ).join('') : '<tr><td colspan="6" style="text-align:center;color:var(--text-muted);padding:20px;">No checks match the active filters.</td></tr>';
+      }
+      document.getElementById('checkStatusFilters').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-status]'); if (!btn) return;
+        document.querySelectorAll('#checkStatusFilters .chip-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active'); cState.status = btn.dataset.status; renderChecks();
+      });
+      document.getElementById('checkAgentFilter').addEventListener('change', (e) => { cState.agent = e.target.value; renderChecks(); });
+      document.getElementById('checkSearch').addEventListener('input', (e) => { cState.q = e.target.value; renderChecks(); });
+      renderChecks();
+
+      // API Contract Matrix
+      const aState = { filter: 'all', q: '' };
+      function cellPill(txt) {
+        const lower = String(txt || '').toLowerCase();
+        if (lower.startsWith('fail')) return '<span class="pill fail">fail</span> ' + esc(txt.slice(4).replace(/^:\s*/, ''));
+        if (lower.startsWith('warn')) return '<span class="pill warn">warn</span> ' + esc(txt.slice(4).replace(/^:\s*/, ''));
+        if (lower.startsWith('pass')) return '<span class="pill pass">pass</span> ' + esc(txt.slice(4).replace(/^:\s*/, ''));
+        if (lower.startsWith('match')) return '<span class="pill pass">match</span> ' + esc(txt.slice(5).trim());
+        if (lower.startsWith('info')) return '<span class="pill info">info</span> ' + esc(txt.slice(4).replace(/^:\s*/, ''));
+        return esc(txt);
+      }
+      function renderApi() {
+        const q = aState.q.trim().toLowerCase();
+        const filtered = DATA.apiContractMatrix.filter((r) => {
+          const combined = (r.payloadMatch + ' ' + r.responseMatch + ' ' + r.errorHandling).toLowerCase();
+          if (aState.filter === 'fail' && !combined.includes('fail')) return false;
+          if (aState.filter === 'warn' && !combined.includes('warn')) return false;
+          if (aState.filter === 'clean' && (combined.includes('fail') || combined.includes('warn'))) return false;
+          if (q && !(r.frontendFile + ' ' + r.method + ' ' + r.url + ' ' + r.backendRoute + ' ' + combined).toLowerCase().includes(q)) return false;
+          return true;
+        });
+        document.getElementById('apiCount').textContent = 'Showing ' + filtered.length + ' of ' + DATA.apiContractMatrix.length + ' endpoints';
+        document.getElementById('apiBody').innerHTML = filtered.length ? filtered.map((r) =>
+          '<tr><td class="mono">' + esc(r.frontendFile) + '</td><td><span class="pill agent">' + esc(r.method) +
+          '</span></td><td class="mono">' + esc(r.url) + '</td><td class="mono">' + esc(r.backendRoute) +
+          '</td><td>' + cellPill(r.payloadMatch) + '</td><td>' + cellPill(r.responseMatch) +
+          '</td><td>' + cellPill(r.errorHandling) + '</td></tr>'
+        ).join('') : '<tr><td colspan="7" style="text-align:center;color:var(--text-muted);padding:20px;">No endpoints match the active filters.</td></tr>';
+      }
+      document.getElementById('apiFilterBtns').addEventListener('click', (e) => {
+        const btn = e.target.closest('[data-api]'); if (!btn) return;
+        document.querySelectorAll('#apiFilterBtns .chip-btn').forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active'); aState.filter = btn.dataset.api; renderApi();
+      });
+      document.getElementById('apiSearch').addEventListener('input', (e) => { aState.q = e.target.value; renderApi(); });
+      renderApi();
+    })();
+  </script>
+</body>
+</html>

@@ -1,0 +1,144 @@
+const path = require("path");
+require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
+const express = require("express");
+const cors = require("cors");
+const mongoose = require("mongoose");
+const authRoutes = require("./routes/auth");
+const facultyRoutes = require("./routes/faculty");
+const studentRoutes = require("./routes/student");
+const adminRoutes = require("./routes/admin");
+
+const app = express();
+const PORT = process.env.PORT || 5000;
+
+app.disable("x-powered-by");
+
+// Basic security headers (no extra dependency)
+app.use((_req, res, next) => {
+  res.setHeader("X-Content-Type-Options", "nosniff");
+  res.setHeader("X-Frame-Options", "DENY");
+  res.setHeader("Referrer-Policy", "no-referrer");
+  res.setHeader("X-DNS-Prefetch-Control", "off");
+  res.setHeader("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  next();
+});
+
+// Restricted CORS allowlist
+const configuredOrigins = (
+  process.env.CORS_ORIGINS ||
+  process.env.CORS_ORIGIN ||
+  process.env.CLIENT_URL ||
+  ""
+)
+  .split(",")
+  .map((o) => o.trim())
+  .filter(Boolean);
+
+const defaultDevOrigins =
+  process.env.NODE_ENV === "production"
+    ? []
+    : ["http://localhost:5173", "http://127.0.0.1:5173"];
+
+const allowedOrigins = new Set(
+  configuredOrigins.length > 0 ? configuredOrigins : defaultDevOrigins
+);
+
+app.use(
+  cors({
+    origin(origin, callback) {
+      // Allow non-browser / same-origin requests without an Origin header
+      if (!origin) return callback(null, true);
+      if (allowedOrigins.has(origin)) return callback(null, true);
+      return callback(new Error("CORS origin not allowed"));
+    },
+    credentials: true,
+  })
+);
+
+app.use(express.json({ limit: "100kb" }));
+
+// Lightweight in-memory rate limiter for auth endpoints
+function createRateLimiter({ windowMs, max }) {
+  const buckets = new Map();
+  return (req, res, next) => {
+    const now = Date.now();
+    if (buckets.size > 5000) {
+      for (const [k, v] of buckets) {
+        if (v.resetAt <= now) buckets.delete(k);
+      }
+    }
+    const key = req.ip || req.socket?.remoteAddress || "unknown";
+    let entry = buckets.get(key);
+    if (!entry || entry.resetAt <= now) {
+      entry = { count: 0, resetAt: now + windowMs };
+      buckets.set(key, entry);
+    }
+    entry.count += 1;
+    if (entry.count > max) {
+      const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
+      res.setHeader("Retry-After", String(retryAfterSec));
+      return res.status(429).json({ message: "Too many requests. Please try again later." });
+    }
+    return next();
+  };
+}
+
+app.use("/api/auth/captcha", createRateLimiter({ windowMs: 60 * 1000, max: 120 }));
+app.use(
+  ["/api/auth/login", "/api/auth/forgot-password", "/api/auth/verify-otp", "/api/auth/reset-password"],
+  createRateLimiter({ windowMs: 60 * 1000, max: 30 })
+);
+
+app.get("/api/health", (_req, res) => {
+  const connected = mongoose.connection.readyState === 1;
+  return res.status(connected ? 200 : 503).json({
+    status: connected ? "ok" : "degraded",
+    db: connected ? "connected" : "disconnected",
+  });
+});
+
+app.use("/api/auth", authRoutes);
+app.use("/api/faculty", facultyRoutes);
+app.use("/api/student", studentRoutes);
+app.use("/api/admin", adminRoutes);
+
+// JSON 404 catch-all for unknown /api routes (Express 5 safe)
+app.use("/api", (_req, res) => {
+  return res.status(404).json({ message: "API route not found" });
+});
+
+// Centralized JSON error handler (handles malformed JSON, payload limits, CORS, etc.)
+app.use((err, _req, res, _next) => {
+  if (err && err.type === "entity.parse.failed") {
+    return res.status(400).json({ message: "Malformed JSON in request body" });
+  }
+  if (err && err.type === "entity.too.large") {
+    return res.status(413).json({ message: "Request payload too large" });
+  }
+  if (err && err.message === "CORS origin not allowed") {
+    return res.status(403).json({ message: "Origin not allowed by CORS" });
+  }
+  console.error("Unhandled server error:", err);
+  return res.status(err?.statusCode || 500).json({ message: "Internal server error" });
+});
+
+async function start() {
+  if (!process.env.MONGO_URI) {
+    throw new Error("MONGO_URI is missing in .env");
+  }
+  if (!process.env.JWT_SECRET || !String(process.env.JWT_SECRET).trim()) {
+    throw new Error("JWT_SECRET is missing in .env");
+  }
+
+  await mongoose.connect(process.env.MONGO_URI, { dbName: "SVKM" });
+  console.log("Connected to SVKM MongoDB");
+
+  app.listen(PORT, () => {
+    console.log(`Server running on http://localhost:${PORT}`);
+  });
+}
+
+start().catch((err) => {
+  console.error("Failed to start server:", err);
+  process.exit(1);
+});
