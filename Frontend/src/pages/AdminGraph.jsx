@@ -2,7 +2,7 @@ import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRe
 import "./AdminGraph.css";
 
 const NODE_W = 244;
-const NODE_H_DEFAULT = 74;
+const NODE_H_DEFAULT = 78;
 const COL_GAP = 120;
 const COL_STEP = NODE_W + COL_GAP;
 
@@ -65,8 +65,8 @@ function buildLayout(view, viewportW, viewportH) {
   });
 
   const TOP_Y = 48;
-  const GAP = 18;
-  const NODE_H = 82;
+  const GAP = 20;
+  const NODE_H = 78;
   const SLOT_H = NODE_H + GAP;
   const BRANCH_GAP = 16;
   const pos = {};
@@ -601,14 +601,18 @@ function AdminGraph({ token, onNavigate }) {
       if (!p.collegeId) continue;
       pushPair(`college:${p.collegeId}`, `prog:${p.id}`);
     }
+    const hasSearch = Boolean(search.trim());
     for (const o of view.offerings) {
       pushPair(`prog:${o.programmeId}`, `off:${o.id}`);
-      for (const a of view.allocations) {
-        if (!allocMatchesOffering(a, o)) continue;
-        pushPair(`off:${o.id}`, `teacher:${a.teacherId}`);
+      if (!expandedNodes[`off:${o.id}`] && !hasSearch) continue;
+      for (const t of view.teachers) {
+        if (t.allocations.some((al) => allocMatchesOffering(al, o))) {
+          pushPair(`off:${o.id}`, `teacher:${t.id}`);
+        }
       }
     }
     for (const t of view.teachers) {
+      if (!expandedNodes[`teacher:${t.id}`] && !hasSearch) continue;
       for (const g of view.groups) {
         if (t.allocations.some((al) => matchesAllocGroup(al, g))) {
           pushPair(`teacher:${t.id}`, `group:${g.key}`);
@@ -616,7 +620,7 @@ function AdminGraph({ token, onNavigate }) {
       }
     }
     return pairs;
-  }, [view]);
+  }, [view, expandedNodes, search]);
 
   const paths = useMemo(() => {
     if (!edgePairs.length) return [];
@@ -775,6 +779,27 @@ function AdminGraph({ token, onNavigate }) {
     if (p && !p.moved) {
       setSelection(null);
     }
+  }
+
+  function handleViewportWheel(e) {
+    if (!e.ctrlKey && !e.metaKey) return;
+    e.preventDefault();
+    const vp = viewportRef.current;
+    if (!vp) return;
+    const rect = vp.getBoundingClientRect();
+    const mouseX = e.clientX - rect.left;
+    const mouseY = e.clientY - rect.top;
+    const factor = e.deltaY < 0 ? 1.1 : 0.9;
+    setZoom((prev) => {
+      const next = Math.min(2, Math.max(0.4, +(prev * factor).toFixed(2)));
+      if (next === prev) return prev;
+      const ratio = next / prev;
+      requestAnimationFrame(() => {
+        vp.scrollLeft = (vp.scrollLeft + mouseX) * ratio - mouseX;
+        vp.scrollTop = (vp.scrollTop + mouseY) * ratio - mouseY;
+      });
+      return next;
+    });
   }
 
   function toggleExpand(key) {
@@ -1100,7 +1125,7 @@ function AdminGraph({ token, onNavigate }) {
             <button
               type="button"
               className="ag-btn"
-              onClick={() => setZoom((z) => Math.max(0.55, +(z - 0.1).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.max(0.4, +(z - 0.1).toFixed(2)))}
             >
               −
             </button>
@@ -1108,7 +1133,7 @@ function AdminGraph({ token, onNavigate }) {
             <button
               type="button"
               className="ag-btn"
-              onClick={() => setZoom((z) => Math.min(1.4, +(z + 0.1).toFixed(2)))}
+              onClick={() => setZoom((z) => Math.min(2, +(z + 0.1).toFixed(2)))}
             >
               +
             </button>
@@ -1140,6 +1165,7 @@ function AdminGraph({ token, onNavigate }) {
         <div
           className={`ag-viewport ${isPanning ? "panning" : ""}`}
           ref={viewportRef}
+          onWheel={handleViewportWheel}
           onPointerDown={handleViewportPointerDown}
           onPointerMove={handleViewportPointerMove}
           onPointerUp={handleViewportPointerUp}
@@ -1150,6 +1176,13 @@ function AdminGraph({ token, onNavigate }) {
           ) : !view ? (
             <p className="ag-empty">No graph data available.</p>
           ) : (
+            <div
+              className="ag-zoom-spacer"
+              style={{
+                width: `${Math.ceil(layout.canvasWidth * zoom)}px`,
+                height: `${Math.ceil(layout.canvasHeight * zoom)}px`,
+              }}
+            >
             <div
               ref={containerRef}
               className="ag-canvas"
@@ -1497,6 +1530,7 @@ function AdminGraph({ token, onNavigate }) {
                   </div>
                 );
               })}
+            </div>
             </div>
           )}
         </div>
