@@ -3,6 +3,7 @@ require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 const express = require("express");
 const cors = require("cors");
 const mongoose = require("mongoose");
+const { logger, requestLogger } = require("./utils/logger");
 const authRoutes = require("./routes/auth");
 const facultyRoutes = require("./routes/faculty");
 const studentRoutes = require("./routes/student");
@@ -37,10 +38,12 @@ const configuredOrigins = (
 const defaultDevOrigins =
   process.env.NODE_ENV === "production"
     ? []
-    : ["http://localhost:5173", "http://127.0.0.1:5173"];
+    : ["http://localhost:5173", "http://127.0.0.1:5173", "http://10.200.129.132:5173"];
 
+
+console.log("Configured CORS origins:", configuredOrigins.length);
 const allowedOrigins = new Set(
-  configuredOrigins.length > 0 ? configuredOrigins : defaultDevOrigins
+  defaultDevOrigins
 );
 
 app.use(
@@ -56,6 +59,7 @@ app.use(
 );
 
 app.use(express.json({ limit: "100kb" }));
+app.use(requestLogger);
 
 // Lightweight in-memory rate limiter for auth endpoints
 function createRateLimiter({ windowMs, max }) {
@@ -108,7 +112,7 @@ app.use("/api", (_req, res) => {
 });
 
 // Centralized JSON error handler (handles malformed JSON, payload limits, CORS, etc.)
-app.use((err, _req, res, _next) => {
+app.use((err, req, res, _next) => {
   if (err && err.type === "entity.parse.failed") {
     return res.status(400).json({ message: "Malformed JSON in request body" });
   }
@@ -118,7 +122,12 @@ app.use((err, _req, res, _next) => {
   if (err && err.message === "CORS origin not allowed") {
     return res.status(403).json({ message: "Origin not allowed by CORS" });
   }
-  console.error("Unhandled server error:", err);
+  logger.error("Unhandled server error", {
+    requestId: req?.requestId,
+    method: req?.method,
+    path: req?.originalUrl,
+    error: err,
+  });
   return res.status(err?.statusCode || 500).json({ message: "Internal server error" });
 });
 
@@ -131,14 +140,14 @@ async function start() {
   }
 
   await mongoose.connect(process.env.MONGO_URI, { dbName: "SVKM" });
-  console.log("Connected to SVKM MongoDB");
+  logger.info("Connected to SVKM MongoDB");
 
   app.listen(PORT, () => {
-    console.log(`Server running on http://localhost:${PORT}`);
+    logger.info(`Server running on http://localhost:${PORT}`);
   });
 }
 
 start().catch((err) => {
-  console.error("Failed to start server:", err);
+  logger.error("Failed to start server", { error: err });
   process.exit(1);
 });

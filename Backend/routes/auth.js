@@ -152,7 +152,9 @@ router.post("/login", async (req, res) => {
       .select("+passwordHash +tokenVersion")
       .populate("programmeId", "programmeCode name");
 
+      console.log(sapId, password, user);
     if (!user) {
+      
       return res.status(401).json({ message: "Invalid SAP ID or password" });
     }
 

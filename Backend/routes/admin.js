@@ -1479,4 +1479,167 @@ router.get("/graph", async (_req, res) => {
   }
 });
 
+router.get("/hierarchy/children", async (req, res) => {
+  try {
+    const tier = String(req.query.tier || "root").trim();
+    const parentId = req.query.parentId ? String(req.query.parentId).trim() : "";
+    const academicYear = req.query.academicYear ? String(req.query.academicYear).trim() : "";
+    const activeFilter = { isDeleted: { $ne: true } };
+
+    if (tier === "root") {
+      const [orgDocs, years] = await Promise.all([
+        Organization.find(activeFilter).sort({ organizationCode: 1 }).lean(),
+        SubjectOffering.distinct("academicYear", { ...activeFilter, isActive: true }),
+      ]);
+      const items = orgDocs.map((o) => ({
+        id: o._id.toString(),
+        code: o.organizationCode,
+        name: o.name,
+        createdAt: o.createdAt,
+        updatedAt: o.updatedAt,
+      }));
+      return res.json({
+        items,
+        academicYears: years.filter(Boolean).sort().reverse(),
+      });
+    }
+
+    if (!isValidObjectId(parentId)) {
+      return res.status(400).json({ message: "Valid parentId is required" });
+    }
+
+    if (tier === "org") {
+      const docs = await Institution.find({ ...activeFilter, organizationId: parentId })
+        .sort({ institutionCode: 1 })
+        .lean();
+      return res.json({
+        items: docs.map((i) => ({
+          id: i._id.toString(),
+          code: i.institutionCode,
+          name: i.name,
+          organizationId: i.organizationId ? i.organizationId.toString() : "",
+          createdAt: i.createdAt,
+          updatedAt: i.updatedAt,
+        })),
+      });
+    }
+
+    if (tier === "inst") {
+      const docs = await College.find({ ...activeFilter, institutionId: parentId })
+        .sort({ collegeCode: 1 })
+        .lean();
+      return res.json({
+        items: docs.map((c) => ({
+          id: c._id.toString(),
+          code: c.collegeCode,
+          name: c.name,
+          institutionId: c.institutionId ? c.institutionId.toString() : "",
+          createdAt: c.createdAt,
+          updatedAt: c.updatedAt,
+        })),
+      });
+    }
+
+    if (tier === "college") {
+      const docs = await Programme.find({ ...activeFilter, collegeId: parentId })
+        .sort({ programmeCode: 1 })
+        .lean();
+      return res.json({
+        items: docs.map((p) => ({
+          id: p._id.toString(),
+          code: p.programmeCode,
+          name: p.name,
+          level: p.level || "Undergraduate",
+          deliveryMode: p.deliveryMode || "On Campus",
+          credits: p.credits ?? 120,
+          hodId: p.hodId ? p.hodId.toString() : "",
+          collegeId: p.collegeId ? p.collegeId.toString() : "",
+          createdAt: p.createdAt,
+          updatedAt: p.updatedAt,
+        })),
+      });
+    }
+
+    if (tier === "prog") {
+      const query = { ...activeFilter, isActive: true, programmeId: parentId };
+      if (academicYear) query.academicYear = academicYear;
+      const docs = await SubjectOffering.find(query)
+        .populate({
+          path: "subjectId",
+          match: activeFilter,
+          select: "subjectCode syllabusYear name",
+        })
+        .sort({ semester: 1 })
+        .lean();
+      return res.json({
+        items: docs
+          .filter((o) => o.subjectId)
+          .map((o) => ({
+            id: o._id.toString(),
+            programmeId: o.programmeId ? o.programmeId.toString() : "",
+            subjectId: o.subjectId._id.toString(),
+            subjectCode: o.subjectId.subjectCode,
+            subjectName: o.subjectId.name,
+            syllabusYear: o.subjectId.syllabusYear,
+            semester: o.semester,
+            academicYear: o.academicYear,
+            semesterStartDate: o.semesterStartDate,
+            semesterEndDate: o.semesterEndDate,
+            isActive: o.isActive,
+            createdAt: o.createdAt,
+            updatedAt: o.updatedAt,
+          })),
+      });
+    }
+
+    if (tier === "subject") {
+      const off = await SubjectOffering.findById(parentId).lean();
+      if (!off) return res.json({ items: [] });
+      const docs = await SubjectAllocation.find({
+        ...activeFilter,
+        programmeId: off.programmeId,
+        subjectId: off.subjectId,
+        academicYear: off.academicYear,
+        semester: off.semester,
+      })
+        .populate({
+          path: "teacherId",
+          match: activeFilter,
+          select: "sapId name email designation phone programmeId createdAt updatedAt",
+        })
+        .sort({ division: 1, type: 1, batch: 1 })
+        .lean();
+      return res.json({
+        items: docs
+          .filter((a) => a.teacherId)
+          .map((a) => ({
+            id: a._id.toString(),
+            programmeId: a.programmeId ? a.programmeId.toString() : "",
+            subjectId: a.subjectId ? a.subjectId.toString() : "",
+            academicYear: a.academicYear,
+            semester: a.semester,
+            teacherId: a.teacherId._id.toString(),
+            teacherName: a.teacherId.name,
+            teacherSapId: a.teacherId.sapId,
+            teacherEmail: a.teacherId.email,
+            teacherDesignation: a.teacherId.designation || "",
+            teacherPhone: a.teacherId.phone || "",
+            teacherProgrammeId: a.teacherId.programmeId ? a.teacherId.programmeId.toString() : "",
+            teacherCreatedAt: a.teacherId.createdAt,
+            teacherUpdatedAt: a.teacherId.updatedAt,
+            division: a.division,
+            batch: a.batch,
+            type: a.type,
+            createdAt: a.createdAt,
+            updatedAt: a.updatedAt,
+          })),
+      });
+    }
+
+    return res.status(400).json({ message: `Unknown hierarchy tier: ${tier}` });
+  } catch (err) {
+    return handleError(res, err, "Failed to load hierarchy children");
+  }
+});
+
 module.exports = router;
