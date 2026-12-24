@@ -15,7 +15,13 @@ const notificationSchema = new mongoose.Schema(
     },
     type: {
       type: String,
-      enum: ["TEST_SCHEDULED", "TEST_RESCHEDULED", "TEST_CANCELLED", "QUIZ_PUBLISHED"],
+      enum: [
+        "TEST_SCHEDULED",
+        "TEST_RESCHEDULED",
+        "TEST_CANCELLED",
+        "QUIZ_PUBLISHED",
+        "QUIZ_ENDED",
+      ],
       required: true,
     },
     title: {

@@ -117,6 +117,10 @@ const scheduledTestSchema = new mongoose.Schema(
       type: Date,
       default: null,
     },
+    teacherEndNotifiedAt: {
+      type: Date,
+      default: null,
+    },
     durationMinutes: {
       type: Number,
       min: 1,
@@ -157,5 +161,6 @@ const scheduledTestSchema = new mongoose.Schema(
 scheduledTestSchema.index({ programmeId: 1, division: 1, startTime: 1 });
 scheduledTestSchema.index({ teacherId: 1, startTime: 1 });
 scheduledTestSchema.index({ subjectId: 1, academicYear: 1, semester: 1 });
+scheduledTestSchema.index({ isOnlineQuiz: 1, teacherEndNotifiedAt: 1, endTime: 1 });
 
 module.exports = mongoose.model("ScheduledTest", scheduledTestSchema);

@@ -4,10 +4,12 @@ const express = require("express");
 const cors = require("cors");
 const mongoose = require("mongoose");
 const { logger, requestLogger } = require("./utils/logger");
+const { notifyEndedQuizzes } = require("./utils/quizHelpers");
 const authRoutes = require("./routes/auth");
 const facultyRoutes = require("./routes/faculty");
 const studentRoutes = require("./routes/student");
 const adminRoutes = require("./routes/admin");
+const eventsRoutes = require("./routes/events");
 
 const app = express();
 const PORT = process.env.PORT || 5000;
@@ -105,6 +107,7 @@ app.use("/api/auth", authRoutes);
 app.use("/api/faculty", facultyRoutes);
 app.use("/api/student", studentRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/events", eventsRoutes);
 
 // JSON 404 catch-all for unknown /api routes (Express 5 safe)
 app.use("/api", (_req, res) => {
@@ -141,6 +144,14 @@ async function start() {
 
   await mongoose.connect(process.env.MONGO_URI, { dbName: "SVKM" });
   logger.info("Connected to SVKM MongoDB");
+
+  const runQuizEndCheck = () => {
+    notifyEndedQuizzes().catch((err) => {
+      logger.error("Failed to process ended quiz notifications", { error: err });
+    });
+  };
+  runQuizEndCheck();
+  setInterval(runQuizEndCheck, 30 * 1000).unref();
 
   app.listen(PORT, () => {
     logger.info(`Server running on http://localhost:${PORT}`);

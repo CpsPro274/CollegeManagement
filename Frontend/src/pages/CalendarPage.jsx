@@ -11,6 +11,7 @@ import monarchTheme from "@fullcalendar/react/themes/monarch";
 import QuestionBankModal from "../components/QuestionBankModal";
 import QuizPlayerModal from "../components/QuizPlayerModal";
 import QuizResultsModal from "../components/QuizResultsModal";
+import { subscribeToEvents } from "../utils/sse";
 import "./CalendarPage.css";
 
 const EXAM_TYPES = ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz", "Other"];
@@ -167,6 +168,32 @@ function CalendarPage({ user, token }) {
     const id = setInterval(() => setNowMs(Date.now()), 15000);
     return () => clearInterval(id);
   }, []);
+
+  useEffect(() => {
+    if (!token) return undefined;
+    let active = true;
+    const unsubscribe = subscribeToEvents(token, {
+      calendar_update: async () => {
+        try {
+          const { tests: loadedTests, flatAllocations } = await fetchCalendarData();
+          if (!active) return;
+          setTests(loadedTests);
+          if (flatAllocations) setAllocations(flatAllocations);
+          setSelectedTest((prev) => {
+            if (!prev) return null;
+            const updated = loadedTests.find((t) => t.id === prev.id);
+            return updated || null;
+          });
+        } catch {
+          // ignore transient refresh failure
+        }
+      },
+    });
+    return () => {
+      active = false;
+      unsubscribe();
+    };
+  }, [token, fetchCalendarData]);
 
   const cohortOptions = useMemo(() => {
     const map = new Map();

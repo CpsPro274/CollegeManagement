@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
+import { subscribeToEvents } from "../utils/sse";
 import "./AppShell.css";
 
 function AppShell({
@@ -29,10 +30,18 @@ function AppShell({
   const [unreadCount, setUnreadCount] = useState(0);
   const notifWrapRef = useRef(null);
 
+  const canUseNotifications = userRole === "student" || userRole === "faculty";
+  const notifApiBase =
+    userRole === "faculty"
+      ? "/api/faculty/notifications"
+      : userRole === "student"
+        ? "/api/student/notifications"
+        : null;
+
   const loadNotifications = useCallback(async () => {
-    if (userRole !== "student" || !token) return;
+    if (!notifApiBase || !token) return;
     try {
-      const res = await fetch("/api/student/notifications", {
+      const res = await fetch(notifApiBase, {
         headers: { Authorization: `Bearer ${token}` },
       });
       if (!res.ok) return;
@@ -42,11 +51,38 @@ function AppShell({
     } catch {
       // ignore transient polling failure
     }
-  }, [userRole, token]);
+  }, [notifApiBase, token]);
 
   useEffect(() => {
-    loadNotifications();
-  }, [loadNotifications, currentPath]);
+    if (!notifApiBase || !token) return undefined;
+    let cancelled = false;
+    const fetchNow = async () => {
+      try {
+        const res = await fetch(notifApiBase, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok || cancelled) return;
+        const data = await res.json().catch(() => ({}));
+        if (cancelled) return;
+        setNotifications(data.notifications || []);
+        setUnreadCount(data.unreadCount || 0);
+      } catch {
+        // ignore transient polling failure
+      }
+    };
+    fetchNow();
+    const unsubscribe = subscribeToEvents(token, {
+      notification_update: () => {
+        if (!cancelled) fetchNow();
+      },
+    });
+    const intervalId = setInterval(fetchNow, 60000);
+    return () => {
+      cancelled = true;
+      unsubscribe();
+      clearInterval(intervalId);
+    };
+  }, [notifApiBase, token, currentPath]);
 
   useEffect(() => {
     if (!notifOpen) return undefined;
@@ -60,10 +96,10 @@ function AppShell({
   }, [notifOpen]);
 
   async function markOneRead(n) {
-    if (!n.isRead && token) {
+    if (!n.isRead && token && notifApiBase) {
       setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
       setUnreadCount((c) => Math.max(0, c - 1));
-      fetch(`/api/student/notifications/${n.id}/read`, {
+      fetch(`${notifApiBase}/${n.id}/read`, {
         method: "PATCH",
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});
@@ -73,10 +109,10 @@ function AppShell({
   }
 
   async function markAllRead() {
-    if (!token) return;
+    if (!token || !notifApiBase) return;
     setNotifications((prev) => prev.map((x) => ({ ...x, isRead: true })));
     setUnreadCount(0);
-    fetch("/api/student/notifications/read-all", {
+    fetch(`${notifApiBase}/read-all`, {
       method: "PATCH",
       headers: { Authorization: `Bearer ${token}` },
     }).catch(() => {});
@@ -154,7 +190,7 @@ function AppShell({
         </div>
 
         <div className="app-topbar-actions">
-          {userRole === "student" && (
+          {canUseNotifications && (
             <div className="notif-wrap" ref={notifWrapRef}>
               <button
                 type="button"

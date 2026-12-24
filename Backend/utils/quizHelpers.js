@@ -2,7 +2,12 @@ const {
   StudentAcademicRecord,
   StudentEnrollment,
   AttendanceSession,
+  ScheduledTest,
+  Notification,
+  User,
 } = require("../models");
+const { sendTestNotificationEmail } = require("./mailer");
+const { emitToUsers } = require("./sseBus");
 
 /**
  * Returns active student ObjectId strings enrolled in the ScheduledTest's Target Cohort.
@@ -115,8 +120,89 @@ function reconcileStudentResult(studentIdStr, attempt, attendanceSession) {
   };
 }
 
+const QUIZ_END_LOOKBACK_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Finds online quizzes whose endTime has passed without notifying the teacher yet,
+ * atomically marks them as notified, and creates a QUIZ_ENDED notification for each teacher.
+ */
+async function notifyEndedQuizzes({ teacherId = null } = {}) {
+  const now = new Date();
+  const lookbackStart = new Date(now.getTime() - QUIZ_END_LOOKBACK_MS);
+
+  const filter = {
+    isOnlineQuiz: true,
+    isDeleted: { $ne: true },
+    teacherEndNotifiedAt: null,
+    endTime: { $lte: now, $gte: lookbackStart },
+  };
+  if (teacherId) {
+    filter.teacherId = teacherId;
+  }
+
+  const candidates = await ScheduledTest.find(filter).select("_id").lean();
+  if (candidates.length === 0) return 0;
+
+  let notified = 0;
+  for (const candidate of candidates) {
+    const claimed = await ScheduledTest.findOneAndUpdate(
+      { _id: candidate._id, teacherEndNotifiedAt: null, isDeleted: { $ne: true } },
+      { $set: { teacherEndNotifiedAt: now } },
+      { new: true }
+    )
+      .populate("subjectId", "subjectCode name")
+      .lean();
+
+    if (!claimed) continue;
+
+    const subLabel = claimed.subjectId
+      ? `${claimed.subjectId.subjectCode} (${claimed.subjectId.name})`
+      : "Subject";
+    const cohortLabel = claimed.batch
+      ? `Div ${claimed.division}, Batch ${claimed.batch}`
+      : `Div ${claimed.division}`;
+    const title = `Quiz Ended: ${claimed.title}`;
+    const message = `Your quiz "${claimed.title}" for ${subLabel} (${cohortLabel}) is now over. Open the Academic Calendar to review results and attendance.`;
+
+    await Notification.create({
+      recipientId: claimed.teacherId,
+      senderId: null,
+      type: "QUIZ_ENDED",
+      title,
+      message,
+      scheduledTestId: claimed._id,
+    });
+
+    const teacherIdStr = claimed.teacherId.toString();
+    emitToUsers([teacherIdStr], "notification_update", {
+      type: "QUIZ_ENDED",
+      testId: claimed._id.toString(),
+    });
+    emitToUsers([teacherIdStr], "calendar_update", {
+      type: "QUIZ_ENDED",
+      testId: claimed._id.toString(),
+    });
+
+    User.findOne({ _id: claimed.teacherId, isDeleted: { $ne: true } })
+      .select("email")
+      .lean()
+      .then((teacher) => {
+        if (teacher?.email) {
+          return sendTestNotificationEmail([teacher.email], { subject: title, text: message });
+        }
+        return null;
+      })
+      .catch(() => {});
+
+    notified += 1;
+  }
+
+  return notified;
+}
+
 module.exports = {
   getCohortStudentIds,
   findMatchingAttendanceSession,
   reconcileStudentResult,
+  notifyEndedQuizzes,
 };

@@ -15,10 +15,12 @@ const {
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
 const { sendTestNotificationEmail } = require("../utils/mailer");
+const { emitToUsers } = require("../utils/sseBus");
 const {
   getCohortStudentIds,
   findMatchingAttendanceSession,
   reconcileStudentResult,
+  notifyEndedQuizzes,
 } = require("../utils/quizHelpers");
 
 const router = express.Router();
@@ -784,7 +786,16 @@ router.post("/ica/bulk", async (req, res) => {
 
 async function notifyTargetCohort({ test, subjectDoc, teacherUser, type }) {
   const recipientIds = await getCohortStudentIds(test);
-  if (recipientIds.length === 0) return 0;
+  const teacherIdStr = test.teacherId ? test.teacherId.toString() : null;
+  const calendarTargets = teacherIdStr ? [...recipientIds, teacherIdStr] : recipientIds;
+
+  if (recipientIds.length === 0) {
+    emitToUsers(calendarTargets, "calendar_update", {
+      type,
+      testId: test._id.toString(),
+    });
+    return 0;
+  }
 
   const dateStr = new Date(test.startTime).toLocaleDateString("en-IN", {
     day: "numeric",
@@ -826,6 +837,15 @@ async function notifyTargetCohort({ test, subjectDoc, teacherUser, type }) {
       scheduledTestId: test._id,
     }))
   );
+
+  emitToUsers(recipientIds, "notification_update", {
+    type,
+    testId: test._id.toString(),
+  });
+  emitToUsers(calendarTargets, "calendar_update", {
+    type,
+    testId: test._id.toString(),
+  });
 
   User.find({ _id: { $in: recipientIds }, isDeleted: { $ne: true } })
     .select("email")
@@ -1271,6 +1291,7 @@ router.patch("/scheduled-tests/:id", async (req, res) => {
     if (examType !== undefined) existing.examType = examType;
     existing.startTime = nextStart;
     existing.endTime = nextEnd;
+    existing.teacherEndNotifiedAt = null;
     if (room !== undefined) existing.room = room ? String(room).trim() : null;
     if (maxMarks !== undefined) {
       existing.maxMarks = maxMarks !== "" && maxMarks !== null ? Number(maxMarks) : null;
@@ -1629,6 +1650,65 @@ router.post("/scheduled-tests/:id/attendance", async (req, res) => {
     });
   } catch (err) {
     return handleError(res, err, "Failed to save quiz attendance");
+  }
+});
+
+// GET /api/faculty/notifications
+router.get("/notifications", async (req, res) => {
+  try {
+    await notifyEndedQuizzes({ teacherId: req.user.userId });
+
+    const [items, unreadCount] = await Promise.all([
+      Notification.find({ recipientId: req.user.userId })
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean(),
+      Notification.countDocuments({ recipientId: req.user.userId, isRead: false }),
+    ]);
+
+    return res.json({
+      unreadCount,
+      notifications: items.map((n) => ({
+        id: n._id.toString(),
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        scheduledTestId: n.scheduledTestId ? n.scheduledTestId.toString() : null,
+        isRead: Boolean(n.isRead),
+        createdAt: n.createdAt,
+      })),
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load notifications");
+  }
+});
+
+// PATCH /api/faculty/notifications/read-all
+router.patch("/notifications/read-all", async (req, res) => {
+  try {
+    await Notification.updateMany(
+      { recipientId: req.user.userId, isRead: false },
+      { $set: { isRead: true, readAt: new Date() } }
+    );
+    return res.json({ message: "All notifications marked as read" });
+  } catch (err) {
+    return handleError(res, err, "Failed to mark notifications as read");
+  }
+});
+
+// PATCH /api/faculty/notifications/:id/read
+router.patch("/notifications/:id/read", async (req, res) => {
+  try {
+    if (!isValidObjectId(req.params.id)) {
+      return res.status(400).json({ message: "Invalid notification id" });
+    }
+    await Notification.findOneAndUpdate(
+      { _id: req.params.id, recipientId: req.user.userId },
+      { $set: { isRead: true, readAt: new Date() } }
+    );
+    return res.json({ message: "Notification marked as read" });
+  } catch (err) {
+    return handleError(res, err, "Failed to mark notification as read");
   }
 });
 
