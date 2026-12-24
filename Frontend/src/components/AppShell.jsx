@@ -1,7 +1,26 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
+import SvkmLogo from "./SvkmLogo";
 import { subscribeToEvents } from "../utils/sse";
 import "./AppShell.css";
+
+function formatNotifTime(dateStr) {
+  const d = new Date(dateStr);
+  if (Number.isNaN(d.getTime())) return "";
+  const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
+  if (diffSec < 60) return "Just now";
+  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
+  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
+  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+}
+
+const NOTIF_META = {
+  QUIZ_ENDED: { label: "Quiz Ended", tone: "teal" },
+  QUIZ_PUBLISHED: { label: "Quiz Live", tone: "indigo" },
+  TEST_SCHEDULED: { label: "Scheduled", tone: "blue" },
+  TEST_RESCHEDULED: { label: "Rescheduled", tone: "amber" },
+  TEST_CANCELLED: { label: "Cancelled", tone: "rose" },
+};
 
 function AppShell({
   children,
@@ -128,7 +147,7 @@ function AppShell({
             onClick={() => onNavigate(homePath)}
             title="Go to Dashboard"
           >
-            SVKM
+            <SvkmLogo size={30} showText subtitle="Academic Portal" />
           </button>
 
           <nav className="topbar-nav" aria-label="Main navigation">
@@ -214,7 +233,12 @@ function AppShell({
               {notifOpen && (
                 <div className="notif-dropdown" role="dialog" aria-label="Notifications">
                   <div className="notif-head">
-                    <strong>Notifications</strong>
+                    <div className="notif-head-title">
+                      <strong>Notifications</strong>
+                      {unreadCount > 0 && (
+                        <span className="notif-head-pill">{unreadCount} new</span>
+                      )}
+                    </div>
                     {unreadCount > 0 && (
                       <button type="button" className="notif-mark-all" onClick={markAllRead}>
                         Mark all read
@@ -223,27 +247,36 @@ function AppShell({
                   </div>
                   <div className="notif-list">
                     {notifications.length === 0 ? (
-                      <p className="notif-empty">No notifications yet.</p>
+                      <div className="notif-empty">
+                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                        </svg>
+                        <strong>All caught up</strong>
+                        <span>No notifications yet.</span>
+                      </div>
                     ) : (
-                      notifications.map((n) => (
-                        <button
-                          key={n.id}
-                          type="button"
-                          className={`notif-item ${n.isRead ? "" : "unread"}`}
-                          onClick={() => markOneRead(n)}
-                        >
-                          <div className="notif-item-top">
-                            <strong>{n.title}</strong>
-                            <span>
-                              {new Date(n.createdAt).toLocaleDateString("en-IN", {
-                                day: "numeric",
-                                month: "short",
-                              })}
-                            </span>
-                          </div>
-                          <p>{n.message}</p>
-                        </button>
-                      ))
+                      notifications.map((n) => {
+                        const meta = NOTIF_META[n.type] || { label: "Update", tone: "blue" };
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            className={`notif-item ${n.isRead ? "" : "unread"}`}
+                            onClick={() => markOneRead(n)}
+                          >
+                            <div className="notif-item-top">
+                              <span className={`notif-type-pill ${meta.tone}`}>{meta.label}</span>
+                              <span className="notif-time">{formatNotifTime(n.createdAt)}</span>
+                            </div>
+                            <div className="notif-item-title-row">
+                              {!n.isRead && <span className="notif-unread-dot" aria-hidden="true" />}
+                              <strong>{n.title}</strong>
+                            </div>
+                            <p>{n.message}</p>
+                          </button>
+                        );
+                      })
                     )}
                   </div>
                 </div>

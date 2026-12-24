@@ -881,3 +881,27 @@
 [data-theme="dark"] .hg-children > .hg-node-wrap::before {
   border-color: #334155;
 }
+
+@media (max-width: 720px) {
+  .hg-page {
+    padding: 14px 12px 28px;
+  }
+
+  .hg-header-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .hg-toolbar {
+    padding: 10px 12px;
+  }
+
+  .hg-search {
+    flex: 1 1 100%;
+  }
+
+  .hg-drawer {
+    width: 100vw;
+    padding: 16px 14px 24px;
+  }
+}

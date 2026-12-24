@@ -1,4 +1,6 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+const OPTION_LETTERS = ["A", "B", "C", "D"];
 
 function parseCsvLine(line) {
   const result = [];
@@ -31,6 +33,8 @@ function QuestionBankModal({ token, subjects, initialSubjectId, onClose, onChang
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [msg, setMsg] = useState("");
+  const [showAddForm, setShowAddForm] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
 
   const [form, setForm] = useState({
     questionText: "",
@@ -213,6 +217,22 @@ function QuestionBankModal({ token, subjects, initialSubjectId, onClose, onChang
     }
   }
 
+  const totalMarks = useMemo(
+    () => questions.reduce((sum, q) => sum + (Number(q.marks) || 1), 0),
+    [questions]
+  );
+
+  const filteredQuestions = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) return questions;
+    return questions.filter(
+      (item) =>
+        item.questionText?.toLowerCase().includes(q) ||
+        item.topic?.toLowerCase().includes(q) ||
+        item.uploadedBy?.toLowerCase().includes(q)
+    );
+  }, [questions, searchQuery]);
+
   return (
     <div className="cal-modal-backdrop" onClick={onClose}>
       <div
@@ -229,7 +249,12 @@ function QuestionBankModal({ token, subjects, initialSubjectId, onClose, onChang
               All teachers allocated to a subject can contribute MCQs to its shared bank.
             </p>
           </div>
-          <button type="button" className="cal-modal-close" onClick={onClose}>
+          <button
+            type="button"
+            className="cal-modal-close"
+            aria-label="Close modal"
+            onClick={onClose}
+          >
             ×
           </button>
         </div>
@@ -246,10 +271,17 @@ function QuestionBankModal({ token, subjects, initialSubjectId, onClose, onChang
             </select>
           </label>
           <div className="qb-csv-actions">
+            <button
+              type="button"
+              className={`cal-btn ${showAddForm ? "" : "primary"}`}
+              onClick={() => setShowAddForm((v) => !v)}
+            >
+              {showAddForm ? "Hide Form" : "+ Add Question"}
+            </button>
             <button type="button" className="cal-btn" onClick={downloadTemplate}>
               CSV Template
             </button>
-            <label className="cal-btn primary qb-upload-btn">
+            <label className="cal-btn qb-upload-btn">
               Upload CSV
               <input type="file" accept=".csv" onChange={handleCsvUpload} disabled={saving} hidden />
             </label>
@@ -259,63 +291,46 @@ function QuestionBankModal({ token, subjects, initialSubjectId, onClose, onChang
         {error && <div className="cal-alert error">{error}</div>}
         {msg && <div className="cal-alert success">{msg}</div>}
 
-        <form className="qb-form" onSubmit={handleAddQuestion}>
-          <div className="cal-form-grid">
-            <label className="full">
-              Question
-              <textarea
-                rows={2}
-                value={form.questionText}
-                onChange={(e) => setForm((f) => ({ ...f, questionText: e.target.value }))}
-                placeholder="Enter MCQ question..."
-                required
-              />
-            </label>
-            <label>
-              Option 1
-              <input
-                value={form.opt0}
-                onChange={(e) => setForm((f) => ({ ...f, opt0: e.target.value }))}
-                required
-              />
-            </label>
-            <label>
-              Option 2
-              <input
-                value={form.opt1}
-                onChange={(e) => setForm((f) => ({ ...f, opt1: e.target.value }))}
-                required
-              />
-            </label>
-            <label>
-              Option 3
-              <input
-                value={form.opt2}
-                onChange={(e) => setForm((f) => ({ ...f, opt2: e.target.value }))}
-                required
-              />
-            </label>
-            <label>
-              Option 4
-              <input
-                value={form.opt3}
-                onChange={(e) => setForm((f) => ({ ...f, opt3: e.target.value }))}
-                required
-              />
-            </label>
-            <label>
-              Correct Option
-              <select
-                value={form.correctOptionIndex}
-                onChange={(e) => setForm((f) => ({ ...f, correctOptionIndex: e.target.value }))}
-              >
-                <option value="0">Option 1</option>
-                <option value="1">Option 2</option>
-                <option value="2">Option 3</option>
-                <option value="3">Option 4</option>
-              </select>
-            </label>
-            <div className="cal-time-pair">
+        {(showAddForm || (!loading && questions.length === 0)) && (
+          <form className="qb-form" onSubmit={handleAddQuestion}>
+            <div className="qb-form-title">New Multiple-Choice Question</div>
+            <div className="cal-form-grid">
+              <label className="full">
+                Question
+                <textarea
+                  rows={2}
+                  value={form.questionText}
+                  onChange={(e) => setForm((f) => ({ ...f, questionText: e.target.value }))}
+                  placeholder="Enter MCQ question..."
+                  required
+                />
+              </label>
+              {[0, 1, 2, 3].map((optIdx) => {
+                const key = `opt${optIdx}`;
+                const isCorrect = Number(form.correctOptionIndex) === optIdx;
+                return (
+                  <label key={optIdx} className={`qb-opt-input-wrap ${isCorrect ? "is-correct" : ""}`}>
+                    <div className="qb-opt-input-head">
+                      <span>Option {OPTION_LETTERS[optIdx]}</span>
+                      <button
+                        type="button"
+                        className={`qb-correct-chip ${isCorrect ? "active" : ""}`}
+                        onClick={() =>
+                          setForm((f) => ({ ...f, correctOptionIndex: String(optIdx) }))
+                        }
+                      >
+                        {isCorrect ? "✓ Correct" : "Mark Correct"}
+                      </button>
+                    </div>
+                    <input
+                      value={form[key]}
+                      onChange={(e) => setForm((f) => ({ ...f, [key]: e.target.value }))}
+                      placeholder={`Enter option ${OPTION_LETTERS[optIdx]}...`}
+                      required
+                    />
+                  </label>
+                );
+              })}
               <label>
                 Marks
                 <input
@@ -331,33 +346,50 @@ function QuestionBankModal({ token, subjects, initialSubjectId, onClose, onChang
                 <input
                   value={form.topic}
                   onChange={(e) => setForm((f) => ({ ...f, topic: e.target.value }))}
-                  placeholder="Unit 1"
+                  placeholder="e.g. Unit 1 · Trees"
                 />
               </label>
             </div>
-          </div>
-          <div className="qb-form-footer">
-            <button type="submit" className="cal-btn primary" disabled={saving || !subjectId}>
-              {saving ? "Saving..." : "+ Add Question"}
-            </button>
-          </div>
-        </form>
+            <div className="qb-form-footer">
+              <button type="submit" className="cal-btn primary" disabled={saving || !subjectId}>
+                {saving ? "Saving..." : "+ Add Question"}
+              </button>
+            </div>
+          </form>
+        )}
 
         <div className="qb-list-head">
-          <strong>Bank Questions ({questions.length})</strong>
+          <div className="qb-stats">
+            <strong>Bank Questions ({filteredQuestions.length})</strong>
+            <span className="qb-stat-pill">{totalMarks} total marks</span>
+          </div>
+          {questions.length > 0 && (
+            <input
+              type="search"
+              className="qb-search-input"
+              placeholder="Search question, topic, or author..."
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+            />
+          )}
         </div>
         <div className="qb-list">
           {loading ? (
             <p className="cal-empty">Loading questions...</p>
-          ) : questions.length === 0 ? (
-            <p className="cal-empty">No questions yet for this subject.</p>
+          ) : filteredQuestions.length === 0 ? (
+            <p className="cal-empty">
+              {questions.length === 0
+                ? "No questions yet for this subject. Add one above or upload a CSV."
+                : "No questions match your search."}
+            </p>
           ) : (
-            questions.map((q, idx) => (
+            filteredQuestions.map((q, idx) => (
               <div key={q.id} className="qb-item">
                 <div className="qb-item-top">
-                  <span>
-                    <strong>Q{idx + 1}.</strong> {q.questionText}
-                  </span>
+                  <div className="qb-item-q">
+                    <span className="qb-q-num">Q{idx + 1}</span>
+                    <span>{q.questionText}</span>
+                  </div>
                   <button
                     type="button"
                     className="qb-del-btn"
@@ -373,14 +405,14 @@ function QuestionBankModal({ token, subjects, initialSubjectId, onClose, onChang
                       key={oIdx}
                       className={`qb-opt ${oIdx === q.correctOptionIndex ? "correct" : ""}`}
                     >
-                      {oIdx + 1}. {opt}
+                      <strong>{OPTION_LETTERS[oIdx] || oIdx + 1}.</strong> {opt}
                     </span>
                   ))}
                 </div>
                 <div className="qb-meta">
-                  <span>{q.marks} mark(s)</span>
-                  {q.topic && <span>· {q.topic}</span>}
-                  <span>· By {q.uploadedBy}</span>
+                  <span className="qb-meta-pill">{q.marks} mark(s)</span>
+                  {q.topic && <span className="qb-meta-pill topic">{q.topic}</span>}
+                  <span>Added by {q.uploadedBy}</span>
                 </div>
               </div>
             ))

@@ -630,12 +630,12 @@ function CalendarPage({ user, token }) {
               center: "title",
               right: "dayGridMonth,timeGridWeek,timeGridDay,listMonth",
             }}
-            buttonText={{
-              today: "Today",
-              month: "Month",
-              week: "Week",
-              day: "Day",
-              list: "Agenda",
+            todayText="Today"
+            views={{
+              dayGridMonth: { buttonText: "Month" },
+              timeGridWeek: { buttonText: "Week" },
+              timeGridDay: { buttonText: "Day" },
+              listMonth: { buttonText: "Agenda" },
             }}
             height="calc(100vh - 185px)"
             fixedWeekCount={false}
@@ -912,7 +912,7 @@ function CalendarPage({ user, token }) {
       {isFaculty && modalMode && (
         <div className="cal-modal-backdrop" onClick={() => setModalMode(null)}>
           <form
-            className="cal-modal"
+            className="cal-modal cal-modal-schedule"
             role="dialog"
             aria-modal="true"
             aria-label={modalMode === "create" ? "Schedule test" : "Edit scheduled test"}
@@ -920,8 +920,20 @@ function CalendarPage({ user, token }) {
             onSubmit={handleSubmit}
           >
             <div className="cal-modal-head">
-              <h2>{modalMode === "create" ? "Schedule Test" : "Reschedule / Edit Test"}</h2>
-              <button type="button" className="cal-modal-close" onClick={() => setModalMode(null)}>
+              <div>
+                <h2>{modalMode === "create" ? "Schedule Test" : "Reschedule / Edit Test"}</h2>
+                <p className="cal-modal-sub">
+                  {modalMode === "create"
+                    ? "Create an exam or online proctored quiz and notify the cohort."
+                    : "Update the schedule — students receive real-time updates."}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="cal-modal-close"
+                aria-label="Close modal"
+                onClick={() => setModalMode(null)}
+              >
                 ×
               </button>
             </div>
@@ -972,7 +984,7 @@ function CalendarPage({ user, token }) {
                 </select>
               </label>
               {modalMode === "create" && (
-                <label className="full quiz-toggle-row">
+                <label className={`full quiz-toggle-card ${form.isOnlineQuiz ? "active" : ""}`}>
                   <input
                     type="checkbox"
                     checked={form.isOnlineQuiz}
@@ -980,11 +992,14 @@ function CalendarPage({ user, token }) {
                       setForm((f) => ({ ...f, isOnlineQuiz: e.target.checked }))
                     }
                   />
-                  <span>Online Proctored Quiz (draw random questions from Subject Question Bank)</span>
+                  <div className="quiz-toggle-copy">
+                    <strong>Online Proctored Quiz</strong>
+                    <span>Draw random MCQs from the Subject Question Bank with auto-grading</span>
+                  </div>
                 </label>
               )}
               {modalMode === "create" && form.isOnlineQuiz && (
-                <>
+                <div className="full cal-quiz-config-box">
                   <label>
                     Number of Questions (N)
                     <input
@@ -1011,7 +1026,7 @@ function CalendarPage({ user, token }) {
                       required
                     />
                   </label>
-                </>
+                </div>
               )}
               <label>
                 Date
@@ -1037,9 +1052,9 @@ function CalendarPage({ user, token }) {
                     if (Number.isNaN(s.getTime()) || !Number.isFinite(mins) || mins < 1) return null;
                     const e = new Date(s.getTime() + mins * 60 * 1000);
                     return (
-                      <small className="cal-modal-sub">
-                        Ends at {toTimeInput(e)}
-                      </small>
+                      <span className="cal-end-preview">
+                        Window ends at <strong>{toTimeInput(e)}</strong>
+                      </span>
                     );
                   })()}
                 </label>
@@ -1081,6 +1096,7 @@ function CalendarPage({ user, token }) {
                   max={500}
                   value={form.maxMarks}
                   onChange={(e) => setForm((f) => ({ ...f, maxMarks: e.target.value }))}
+                  placeholder={form.isOnlineQuiz ? "Auto from questions" : "e.g. 20"}
                 />
               </label>
               <label className="full">

@@ -681,3 +681,39 @@
   border-color: var(--accent);
   color: var(--accent);
 }
+
+@media (max-width: 680px) {
+  .faculty-shell {
+    padding: 14px 12px;
+  }
+
+  .faculty-topbar {
+    padding: 14px 16px;
+    margin-bottom: 16px;
+  }
+
+  .faculty-topbar h1 {
+    font-size: 1.15rem;
+  }
+
+  .roster-search {
+    min-width: 0;
+    width: 100%;
+  }
+
+  .bulk-actions {
+    width: 100%;
+    flex-wrap: wrap;
+  }
+
+  .bulk-btn {
+    flex: 1 1 auto;
+    text-align: center;
+  }
+}
+
+@media (max-width: 480px) {
+  .student-list {
+    grid-template-columns: 1fr;
+  }
+}

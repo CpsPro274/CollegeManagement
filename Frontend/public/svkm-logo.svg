@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="svkm-bg" x1="8" y1="6" x2="56" y2="58" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#0f4c81" />
+      <stop offset="100%" stop-color="#0057d2" />
+    </linearGradient>
+  </defs>
+  <path
+    d="M32 4L56 13.5V30.5C56 44.8 45.8 56.2 32 60C18.2 56.2 8 44.8 8 30.5V13.5L32 4Z"
+    fill="url(#svkm-bg)"
+  />
+  <path
+    d="M32 8.2L52 16.1V30.5C52 42.5 43.4 52.2 32 55.7C20.6 52.2 12 42.5 12 30.5V16.1L32 8.2Z"
+    stroke="#ffffff"
+    stroke-opacity="0.28"
+    stroke-width="1.5"
+  />
+  <path
+    d="M21 22.5C21 20.8 22.3 19.5 24 19.5H31V39.5H24C22.3 39.5 21 38.2 21 36.5V22.5Z"
+    fill="#ffffff"
+    fill-opacity="0.16"
+  />
+  <path
+    d="M43 22.5C43 20.8 41.7 19.5 40 19.5H33V39.5H40C41.7 39.5 43 38.2 43 36.5V22.5Z"
+    fill="#ffffff"
+    fill-opacity="0.16"
+  />
+  <text
+    x="32"
+    y="35"
+    text-anchor="middle"
+    font-family="Arial, Helvetica, sans-serif"
+    font-size="14"
+    font-weight="800"
+    letter-spacing="0.8"
+    fill="#ffffff"
+  >
+    SVKM
+  </text>
+  <rect x="20" y="42" width="24" height="2.4" rx="1.2" fill="#fbbf24" />
+</svg>

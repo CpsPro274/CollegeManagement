@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import ThemeToggle from "../components/ThemeToggle";
+import SvkmLogo from "../components/SvkmLogo";
 import ResetPassword from "./ResetPassword";
 import "./LoginPage.css";
 
@@ -144,6 +145,9 @@ function LoginPage({ onLoginSuccess, theme, onToggleTheme, view: controlledView,
       <ThemeToggle theme={theme} onToggle={onToggleTheme} floating />
       <div className="login-card">
         <div className="login-header">
+          <div className="login-logo-row">
+            <SvkmLogo size={44} />
+          </div>
           <span className="login-brand">SVKM Academic Portal</span>
           <h1>Sign In</h1>
           <p>Enter your SAP ID and password to sign in.</p>

@@ -515,3 +515,35 @@
 [data-theme="dark"] .ag-edge {
   stroke: #334155;
 }
+
+@media (max-width: 768px) {
+  .ag-page {
+    height: auto;
+    min-height: calc(100vh - 58px);
+  }
+
+  .ag-toolbar {
+    padding: 10px 12px;
+  }
+
+  .ag-toolbar-left,
+  .ag-toolbar-right {
+    width: 100%;
+  }
+
+  .ag-search {
+    width: 100%;
+  }
+
+  .ag-workspace {
+    flex-direction: column;
+  }
+
+  .ag-drawer {
+    width: 100%;
+    flex: 0 0 auto;
+    max-height: 45vh;
+    border-left: 0;
+    border-top: 1px solid var(--border, #e2e8f0);
+  }
+}
