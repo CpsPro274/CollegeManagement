@@ -6,8 +6,16 @@ const {
   StudentEnrollment,
   AttendanceSession,
   Ica,
+  ScheduledTest,
+  Notification,
+  QuizAttempt,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
+const {
+  getCohortStudentIds,
+  findMatchingAttendanceSession,
+  reconcileStudentResult,
+} = require("../utils/quizHelpers");
 
 const router = express.Router();
 
@@ -364,6 +372,432 @@ router.get("/ica", async (req, res) => {
     return res.json({ records });
   } catch (err) {
     return handleError(res, err, "Failed to load ICA marks");
+  }
+});
+
+// GET /api/student/scheduled-tests
+router.get("/scheduled-tests", async (req, res) => {
+  try {
+    const [records, enrollments] = await Promise.all([
+      StudentAcademicRecord.find({
+        studentId: req.user.userId,
+        status: "ACTIVE",
+        isDeleted: { $ne: true },
+      })
+        .select("programmeId academicYear semester division batch")
+        .lean(),
+      StudentEnrollment.find({
+        studentId: req.user.userId,
+        isDeleted: { $ne: true },
+      })
+        .select("programmeId subjectId academicYear semester division batch")
+        .lean(),
+    ]);
+
+    if (records.length === 0 || enrollments.length === 0) {
+      return res.json({ tests: [] });
+    }
+
+    const activeRecKeys = new Set(
+      records.map((r) => `${r.programmeId}:${r.academicYear}:${r.semester}:${r.division}`)
+    );
+    const enrolledOrs = [];
+    for (const enr of enrollments) {
+      const recKey = `${enr.programmeId}:${enr.academicYear}:${enr.semester}:${enr.division}`;
+      if (!activeRecKeys.has(recKey)) continue;
+      const rec = records.find(
+        (r) => `${r.programmeId}:${r.academicYear}:${r.semester}:${r.division}` === recKey
+      );
+      const batchOptions = [null];
+      if (enr.batch || rec?.batch) {
+        batchOptions.push(enr.batch || rec.batch);
+      }
+      enrolledOrs.push({
+        programmeId: enr.programmeId,
+        subjectId: enr.subjectId,
+        academicYear: enr.academicYear,
+        semester: enr.semester,
+        division: enr.division,
+        batch: { $in: batchOptions },
+      });
+    }
+
+    if (enrolledOrs.length === 0) {
+      return res.json({ tests: [] });
+    }
+
+    const docs = await ScheduledTest.find({
+      isDeleted: { $ne: true },
+      $or: enrolledOrs,
+    })
+      .populate("subjectId", "subjectCode name isDeleted")
+      .populate("teacherId", "name sapId")
+      .populate("programmeId", "programmeCode name")
+      .sort({ startTime: 1 })
+      .lean();
+
+    const validDocs = docs.filter((d) => d.subjectId && !d.subjectId.isDeleted && d.programmeId);
+    const testIds = validDocs.map((d) => d._id);
+    const attempts =
+      testIds.length > 0
+        ? await QuizAttempt.find({
+            scheduledTestId: { $in: testIds },
+            studentId: req.user.userId,
+          }).lean()
+        : [];
+    const attemptByTestId = new Map(attempts.map((a) => [a.scheduledTestId.toString(), a]));
+    const nowMs = Date.now();
+
+    const tests = validDocs.map((d) => {
+      const att = attemptByTestId.get(d._id.toString()) || null;
+      const ended = nowMs >= new Date(d.endTime).getTime();
+      return {
+        id: d._id.toString(),
+        programmeCode: d.programmeId.programmeCode,
+        programmeName: d.programmeId.name,
+        subjectId: d.subjectId._id.toString(),
+        subjectCode: d.subjectId.subjectCode,
+        subjectName: d.subjectId.name,
+        teacherName: d.teacherId?.name || "Faculty",
+        teacherSapId: d.teacherId?.sapId || "",
+        academicYear: d.academicYear,
+        semester: d.semester,
+        division: d.division,
+        batch: d.batch,
+        title: d.title,
+        examType: d.examType,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        room: d.room || "",
+        maxMarks: d.maxMarks ?? null,
+        instructions: d.instructions || "",
+        isOnlineQuiz: Boolean(d.isOnlineQuiz),
+        quizStatus: d.quizStatus || "scheduled",
+        durationMinutes: d.durationMinutes ?? null,
+        questionCount: d.questionCount ?? null,
+        attemptSummary: att
+          ? {
+              status: att.status,
+              startedAt: att.startedAt,
+              expiresAt: att.expiresAt,
+              submittedAt: att.submittedAt,
+              violationReason: att.violationReason,
+              ...(ended ? { rawScore: att.rawScore, maxScore: att.maxScore } : {}),
+            }
+          : null,
+      };
+    });
+
+    return res.json({ tests });
+  } catch (err) {
+    return handleError(res, err, "Failed to load scheduled tests");
+  }
+});
+
+function gradeQuizAnswers(quizQuestions, submittedAnswers) {
+  const answerMap = new Map();
+  if (Array.isArray(submittedAnswers)) {
+    for (const a of submittedAnswers) {
+      if (a && a.questionId) {
+        answerMap.set(
+          String(a.questionId),
+          a.selectedOptionIndex !== null && a.selectedOptionIndex !== undefined
+            ? Number(a.selectedOptionIndex)
+            : null
+        );
+      }
+    }
+  }
+  let rawScore = 0;
+  let maxScore = 0;
+  const normalizedAnswers = [];
+  for (const q of quizQuestions || []) {
+    const qid = q.questionId.toString();
+    const marks = q.marks || 1;
+    maxScore += marks;
+    const sel = answerMap.has(qid) ? answerMap.get(qid) : null;
+    if (sel !== null && sel === q.correctOptionIndex) {
+      rawScore += marks;
+    }
+    normalizedAnswers.push({
+      questionId: q.questionId,
+      selectedOptionIndex: sel,
+    });
+  }
+  return { rawScore, maxScore, normalizedAnswers };
+}
+
+// POST /api/student/scheduled-tests/:id/start
+router.post("/scheduled-tests/:id/start", async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid scheduled test id" });
+    }
+    const test = await ScheduledTest.findOne({
+      _id: req.params.id,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!test || !test.isOnlineQuiz) {
+      return res.status(404).json({ message: "Online quiz not found" });
+    }
+    const cohortIds = await getCohortStudentIds(test);
+    if (!cohortIds.includes(req.user.userId)) {
+      return res.status(403).json({ message: "You are not enrolled in this quiz's cohort" });
+    }
+    if (test.quizStatus !== "published") {
+      return res.status(403).json({ message: "This quiz has not been published by your teacher yet" });
+    }
+
+    const now = new Date();
+    if (now < new Date(test.startTime)) {
+      return res.status(403).json({ message: "Quiz has not started yet" });
+    }
+    if (now >= new Date(test.endTime)) {
+      return res.status(403).json({ message: "Quiz window has already ended" });
+    }
+
+    let attempt = await QuizAttempt.findOne({
+      scheduledTestId: test._id,
+      studentId: req.user.userId,
+    });
+
+    if (attempt) {
+      if (attempt.status !== "in_progress") {
+        return res.status(409).json({
+          message: "You have already submitted this quiz",
+          status: attempt.status,
+        });
+      }
+      if (now >= new Date(attempt.expiresAt)) {
+        const graded = gradeQuizAnswers(test.quizQuestions, attempt.answers);
+        attempt.status = "auto_submitted";
+        attempt.violationReason = "time_expired";
+        attempt.submittedAt = now;
+        attempt.rawScore = graded.rawScore;
+        attempt.maxScore = graded.maxScore;
+        await attempt.save();
+        return res.status(409).json({
+          message: "Your quiz time has expired and your attempt was auto-submitted",
+          status: attempt.status,
+        });
+      }
+    } else {
+      const endMs = new Date(test.endTime).getTime();
+      const durationMs = test.durationMinutes ? test.durationMinutes * 60 * 1000 : Infinity;
+      const expiresAt = new Date(Math.min(endMs, now.getTime() + durationMs));
+      const maxScore = (test.quizQuestions || []).reduce((sum, q) => sum + (q.marks || 1), 0);
+
+      attempt = await QuizAttempt.create({
+        scheduledTestId: test._id,
+        studentId: req.user.userId,
+        startedAt: now,
+        expiresAt,
+        maxScore,
+      });
+    }
+
+    const sanitizedQuestions = (test.quizQuestions || []).map((q, index) => ({
+      index,
+      questionId: q.questionId.toString(),
+      questionText: q.questionText,
+      options: q.options,
+      marks: q.marks || 1,
+    }));
+
+    return res.json({
+      attemptId: attempt._id.toString(),
+      startedAt: attempt.startedAt,
+      expiresAt: attempt.expiresAt,
+      savedAnswers: (attempt.answers || []).map((a) => ({
+        questionId: a.questionId.toString(),
+        selectedOptionIndex: a.selectedOptionIndex,
+      })),
+      questions: sanitizedQuestions,
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to start quiz");
+  }
+});
+
+// POST /api/student/scheduled-tests/:id/submit
+router.post("/scheduled-tests/:id/submit", async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid scheduled test id" });
+    }
+    const test = await ScheduledTest.findOne({
+      _id: req.params.id,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!test || !test.isOnlineQuiz) {
+      return res.status(404).json({ message: "Online quiz not found" });
+    }
+
+    const attempt = await QuizAttempt.findOne({
+      scheduledTestId: test._id,
+      studentId: req.user.userId,
+    });
+    if (!attempt) {
+      return res.status(404).json({ message: "No active quiz attempt found" });
+    }
+    if (attempt.status !== "in_progress") {
+      return res.json({
+        alreadySubmitted: true,
+        status: attempt.status,
+        violationReason: attempt.violationReason,
+        submittedAt: attempt.submittedAt,
+      });
+    }
+
+    const { answers, autoSubmitted, violationReason } = req.body || {};
+    const graded = gradeQuizAnswers(test.quizQuestions, answers);
+    const allowedViolations = new Set(["tab_switch", "window_blur", "fullscreen_exit", "time_expired"]);
+
+    attempt.answers = graded.normalizedAnswers;
+    attempt.rawScore = graded.rawScore;
+    attempt.maxScore = graded.maxScore;
+    attempt.submittedAt = new Date();
+    attempt.status = autoSubmitted ? "auto_submitted" : "submitted";
+    attempt.violationReason = autoSubmitted
+      ? allowedViolations.has(violationReason)
+        ? violationReason
+        : "tab_switch"
+      : null;
+
+    await attempt.save();
+
+    return res.json({
+      status: attempt.status,
+      violationReason: attempt.violationReason,
+      submittedAt: attempt.submittedAt,
+      message: autoSubmitted
+        ? "Quiz auto-submitted due to leaving the test window."
+        : "Quiz submitted successfully!",
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to submit quiz");
+  }
+});
+
+// GET /api/student/scheduled-tests/:id/result
+router.get("/scheduled-tests/:id/result", async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid scheduled test id" });
+    }
+    const test = await ScheduledTest.findOne({
+      _id: req.params.id,
+      isDeleted: { $ne: true },
+    }).lean();
+    if (!test || !test.isOnlineQuiz) {
+      return res.status(404).json({ message: "Online quiz not found" });
+    }
+
+    const attempt = await QuizAttempt.findOne({
+      scheduledTestId: test._id,
+      studentId: req.user.userId,
+    }).lean();
+
+    const now = new Date();
+    if (now < new Date(test.endTime)) {
+      return res.json({
+        resultsLocked: true,
+        endTime: test.endTime,
+        attemptStatus: attempt ? attempt.status : "not_started",
+        violationReason: attempt ? attempt.violationReason : null,
+        submittedAt: attempt ? attempt.submittedAt : null,
+      });
+    }
+
+    const { matchedSession } = await findMatchingAttendanceSession(test);
+    const reconciled = reconcileStudentResult(req.user.userId, attempt, matchedSession);
+    const maxScore = (test.quizQuestions || []).reduce((sum, q) => sum + (q.marks || 1), 0);
+
+    const ansMap = new Map(
+      (attempt?.answers || []).map((a) => [a.questionId.toString(), a.selectedOptionIndex])
+    );
+
+    const review = (test.quizQuestions || []).map((q, idx) => ({
+      index: idx,
+      questionText: q.questionText,
+      options: q.options,
+      correctOptionIndex: q.correctOptionIndex,
+      selectedOptionIndex: ansMap.has(q.questionId.toString())
+        ? ansMap.get(q.questionId.toString())
+        : null,
+      marks: q.marks || 1,
+    }));
+
+    return res.json({
+      resultsLocked: false,
+      attemptStatus: attempt ? attempt.status : "not_started",
+      violationReason: attempt ? attempt.violationReason : null,
+      submittedAt: attempt ? attempt.submittedAt : null,
+      rawScore: attempt ? attempt.rawScore : 0,
+      maxScore,
+      effectiveStatus: reconciled.effectiveStatus,
+      effectiveScore: reconciled.effectiveScore,
+      review,
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load quiz result");
+  }
+});
+
+// GET /api/student/notifications
+router.get("/notifications", async (req, res) => {
+  try {
+    const [items, unreadCount] = await Promise.all([
+      Notification.find({ recipientId: req.user.userId })
+        .sort({ createdAt: -1 })
+        .limit(30)
+        .lean(),
+      Notification.countDocuments({ recipientId: req.user.userId, isRead: false }),
+    ]);
+
+    return res.json({
+      unreadCount,
+      notifications: items.map((n) => ({
+        id: n._id.toString(),
+        type: n.type,
+        title: n.title,
+        message: n.message,
+        scheduledTestId: n.scheduledTestId ? n.scheduledTestId.toString() : null,
+        isRead: Boolean(n.isRead),
+        createdAt: n.createdAt,
+      })),
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load notifications");
+  }
+});
+
+// PATCH /api/student/notifications/read-all
+router.patch("/notifications/read-all", async (req, res) => {
+  try {
+    await Notification.updateMany(
+      { recipientId: req.user.userId, isRead: false },
+      { $set: { isRead: true, readAt: new Date() } }
+    );
+    return res.json({ message: "All notifications marked as read" });
+  } catch (err) {
+    return handleError(res, err, "Failed to mark notifications as read");
+  }
+});
+
+// PATCH /api/student/notifications/:id/read
+router.patch("/notifications/:id/read", async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid notification id" });
+    }
+    await Notification.findOneAndUpdate(
+      { _id: req.params.id, recipientId: req.user.userId },
+      { $set: { isRead: true, readAt: new Date() } }
+    );
+    return res.json({ message: "Notification marked as read" });
+  } catch (err) {
+    return handleError(res, err, "Failed to mark notification as read");
   }
 });
 

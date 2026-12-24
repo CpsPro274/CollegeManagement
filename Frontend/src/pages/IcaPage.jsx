@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import "./IcaPage.css";
 
-const EXAM_TYPES = ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab"];
+const EXAM_TYPES = ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz"];
 
 function IcaPage({ user, token, onGoAttendance }) {
   const role = user?.role;

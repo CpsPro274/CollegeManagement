@@ -220,11 +220,29 @@ function buildPayload(tab, mode, data, user) {
     if (data.role === "faculty" && !trimStr(data.designation)) {
       throw new Error("Designation is required for faculty.");
     }
+    if (data.role === "admin" && data.adminType === "org_admin" && !data.organizationId) {
+      throw new Error("Organization is required for Org Admin.");
+    }
+    if (data.role === "admin" && data.adminType === "institute_admin" && !data.institutionId) {
+      throw new Error("Institution is required for Institute Admin.");
+    }
+    if (data.role === "admin" && data.adminType === "college_admin" && !data.collegeId) {
+      throw new Error("College is required for College Admin.");
+    }
     const payload = {
       sapId: trimStr(data.sapId),
       name: trimStr(data.name),
       email: trimStr(data.email).toLowerCase(),
       role: data.role,
+      adminType: data.role === "admin" ? data.adminType || "super_admin" : null,
+      organizationId:
+        data.role === "admin" && data.adminType === "org_admin" ? data.organizationId || null : null,
+      institutionId:
+        data.role === "admin" && data.adminType === "institute_admin"
+          ? data.institutionId || null
+          : null,
+      collegeId:
+        data.role === "admin" && data.adminType === "college_admin" ? data.collegeId || null : null,
       programmeId: data.programmeId || null,
       designation: data.role === "faculty" ? trimStr(data.designation) : null,
       phone: trimStr(data.phone) || null,
@@ -822,6 +840,10 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     }
     if (activeTab === "users") {
       clean.password = "";
+      clean.adminType = clean.adminType || (clean.role === "admin" ? "super_admin" : "");
+      clean.organizationId = clean.organizationId || "";
+      clean.institutionId = clean.institutionId || "";
+      clean.collegeId = clean.collegeId || "";
       clean.programmeId = clean.programmeId || "";
       clean.designation = clean.designation || "";
       clean.phone = clean.phone || "";
@@ -971,6 +993,22 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             const v = overview[k];
             if (!v) return null;
             const meta = OVERVIEW_META[k];
+            const adminType = user?.adminType || "super_admin";
+            if (adminType === "org_admin" && meta.tab === "organizations") return null;
+            if (
+              adminType === "institute_admin" &&
+              (meta.tab === "organizations" || meta.tab === "institutions")
+            ) {
+              return null;
+            }
+            if (
+              adminType === "college_admin" &&
+              (meta.tab === "organizations" ||
+                meta.tab === "institutions" ||
+                meta.tab === "colleges")
+            ) {
+              return null;
+            }
             const isActive = activeTab === meta.tab;
             return (
               <button
@@ -1393,6 +1431,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               mode={editor.mode}
               setData={(d) => setEditor((prev) => ({ ...prev, data: d }))}
               lookups={editorLookups}
+              isSuperAdmin={(user?.adminType || "super_admin") === "super_admin"}
             />
             {modalError && (
               <div className="admin-alert error modal-error" role="alert">
@@ -1587,7 +1626,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   );
 }
 
-function EditorFields({ tab, data, mode, setData, lookups }) {
+function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false }) {
   const [studentToAdd, setStudentToAdd] = useState("");
   const upd = (k, v) => setData({ ...data, [k]: v });
 
@@ -1663,15 +1702,89 @@ function EditorFields({ tab, data, mode, setData, lookups }) {
               setData({
                 ...data,
                 role: nextRole,
+                adminType: nextRole === "admin" ? data.adminType || "super_admin" : "",
                 designation: nextRole === "faculty" ? data.designation || "" : "",
               });
             }}
           >
             <option value="student">student</option>
             <option value="faculty">faculty</option>
-            <option value="admin">admin</option>
+            {isSuperAdmin && <option value="admin">admin</option>}
           </select>
         </label>
+        {isSuperAdmin && isAdmin && (
+          <label>
+            Admin Type
+            <select
+              value={data.adminType || "super_admin"}
+              onChange={(e) =>
+                setData({
+                  ...data,
+                  adminType: e.target.value,
+                  organizationId: "",
+                  institutionId: "",
+                  collegeId: "",
+                })
+              }
+            >
+              <option value="super_admin">super_admin</option>
+              <option value="org_admin">org_admin</option>
+              <option value="institute_admin">institute_admin</option>
+              <option value="college_admin">college_admin</option>
+            </select>
+          </label>
+        )}
+        {isSuperAdmin && isAdmin && data.adminType === "org_admin" && (
+          <label>
+            Organization Scope
+            <select
+              value={data.organizationId || ""}
+              onChange={(e) => upd("organizationId", e.target.value)}
+              required
+            >
+              <option value="">Select Organization</option>
+              {(lookups.organizations || []).map((o) => (
+                <option key={o._id} value={o._id}>
+                  {o.organizationCode} — {o.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isSuperAdmin && isAdmin && data.adminType === "institute_admin" && (
+          <label>
+            Institute Scope
+            <select
+              value={data.institutionId || ""}
+              onChange={(e) => upd("institutionId", e.target.value)}
+              required
+            >
+              <option value="">Select Institute</option>
+              {(lookups.institutions || []).map((i) => (
+                <option key={i._id} value={i._id}>
+                  {i.institutionCode} — {i.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {isSuperAdmin && isAdmin && data.adminType === "college_admin" && (
+          <label>
+            College Scope
+            <select
+              value={data.collegeId || ""}
+              onChange={(e) => upd("collegeId", e.target.value)}
+              required
+            >
+              <option value="">Select College</option>
+              {(lookups.colleges || []).map((c) => (
+                <option key={c._id} value={c._id}>
+                  {c.collegeCode} — {c.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <label>
           Programme
           <select

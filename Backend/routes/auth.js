@@ -69,6 +69,10 @@ function formatUser(user) {
     sapId: user.sapId,
     email: user.email,
     role: user.role,
+    adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
+    organizationId: user.organizationId || null,
+    institutionId: user.institutionId || null,
+    collegeId: user.collegeId || null,
     name: user.name,
     phone: user.phone,
     address: user.address,
@@ -150,9 +154,11 @@ router.post("/login", async (req, res) => {
       isDeleted: { $ne: true },
     })
       .select("+passwordHash +tokenVersion")
-      .populate("programmeId", "programmeCode name");
+      .populate("programmeId", "programmeCode name")
+      .populate("organizationId", "organizationCode name")
+      .populate("institutionId", "institutionCode name")
+      .populate("collegeId", "collegeCode name");
 
-      console.log(sapId, password, user);
     if (!user) {
       
       return res.status(401).json({ message: "Invalid SAP ID or password" });
@@ -383,10 +389,11 @@ router.post("/reset-password", async (req, res) => {
 // GET /api/auth/me
 router.get("/me", requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).populate(
-      "programmeId",
-      "programmeCode name"
-    );
+    const user = await User.findById(req.user.userId)
+      .populate("programmeId", "programmeCode name")
+      .populate("organizationId", "organizationCode name")
+      .populate("institutionId", "institutionCode name")
+      .populate("collegeId", "collegeCode name");
 
     if (!user || !user.isActive || user.isDeleted) {
       return res.status(401).json({ message: "User not found or inactive" });
@@ -402,10 +409,11 @@ router.get("/me", requireAuth, async (req, res) => {
 // GET /api/auth/profile
 router.get("/profile", requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId).populate(
-      "programmeId",
-      "programmeCode name"
-    );
+    const user = await User.findById(req.user.userId)
+      .populate("programmeId", "programmeCode name")
+      .populate("organizationId", "organizationCode name")
+      .populate("institutionId", "institutionCode name")
+      .populate("collegeId", "collegeCode name");
 
     if (!user || !user.isActive || user.isDeleted) {
       return res.status(401).json({ message: "User not found or inactive" });

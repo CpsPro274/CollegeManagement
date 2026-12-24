@@ -168,6 +168,31 @@
   font-style: italic;
 }
 
+.hg-load-more-wrap {
+  padding: 4px 10px 6px;
+}
+
+.hg-load-more-btn {
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #e2e8f0);
+  background: var(--surface, #fff);
+  color: #2563eb;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.hg-load-more-btn:hover:not(:disabled) {
+  background: #eff6ff;
+  border-color: #bfdbfe;
+}
+
+.hg-load-more-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
 .hg-tree {
   min-width: 580px;
 }

@@ -116,10 +116,11 @@ function formatRelativeTime(iso) {
   return `${(days / 365).toFixed(1)} years ago`;
 }
 
-function AdminHierarchy({ token, onNavigate }) {
+function AdminHierarchy({ user, token, onNavigate }) {
   const [organizations, setOrganizations] = useState([]);
   const [academicYears, setAcademicYears] = useState([]);
   const [childrenByKey, setChildrenByKey] = useState({});
+  const [paginationByKey, setPaginationByKey] = useState({});
   const [loadingKeys, setLoadingKeys] = useState({});
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
@@ -141,6 +142,7 @@ function AdminHierarchy({ token, onNavigate }) {
     setLoading(true);
     setError("");
     setChildrenByKey({});
+    setPaginationByKey({});
     setLoadingKeys({});
     setExpanded({});
     setReloadTick((n) => n + 1);
@@ -150,14 +152,22 @@ function AdminHierarchy({ token, onNavigate }) {
     let active = true;
     (async () => {
       try {
-        const res = await fetch("/api/admin/hierarchy/children?tier=root", {
+        const res = await fetch("/api/admin/hierarchy/children?tier=root&limit=50&skip=0", {
           headers: { Authorization: `Bearer ${token}` },
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.message || `Failed to load hierarchy (${res.status})`);
         if (!active) return;
-        setOrganizations(data.items || []);
+        const items = data.items || [];
+        setOrganizations(items);
         setAcademicYears(data.academicYears || []);
+        setPaginationByKey({
+          "year:root": {
+            hasMore: Boolean(data.hasMore),
+            total: data.total ?? items.length,
+            nextSkip: data.nextSkip ?? items.length,
+          },
+        });
         setExpanded({});
         setError("");
       } catch (err) {
@@ -173,11 +183,17 @@ function AdminHierarchy({ token, onNavigate }) {
   }, [token, reloadTick]);
 
   const fetchChildren = useCallback(
-    async (tier, parentId, nodeKey, yr = yearFilter) => {
-      if (!tier || !parentId || loadingKeys[nodeKey]) return [];
+    async (tier, parentId, nodeKey, yrOrOpts = yearFilter) => {
+      const opts =
+        typeof yrOrOpts === "object" && yrOrOpts !== null
+          ? yrOrOpts
+          : { yr: yrOrOpts, skip: 0, append: false };
+      const { yr = yearFilter, skip = 0, append = false } = opts;
+      if (!tier || (!parentId && tier !== "root") || loadingKeys[nodeKey]) return [];
       setLoadingKeys((prev) => ({ ...prev, [nodeKey]: true }));
       try {
-        const params = new URLSearchParams({ tier, parentId });
+        const params = new URLSearchParams({ tier, limit: "50", skip: String(skip) });
+        if (parentId) params.set("parentId", parentId);
         if (tier === "prog" && yr) params.set("academicYear", yr);
         const res = await fetch(`/api/admin/hierarchy/children?${params.toString()}`, {
           headers: { Authorization: `Bearer ${token}` },
@@ -185,7 +201,22 @@ function AdminHierarchy({ token, onNavigate }) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.message || `Failed to load children (${res.status})`);
         const items = data.items || [];
-        setChildrenByKey((prev) => ({ ...prev, [nodeKey]: items }));
+        if (tier === "root") {
+          setOrganizations((prev) => (append ? [...prev, ...items] : items));
+        } else {
+          setChildrenByKey((prev) => ({
+            ...prev,
+            [nodeKey]: append ? [...(prev[nodeKey] || []), ...items] : items,
+          }));
+        }
+        setPaginationByKey((prev) => ({
+          ...prev,
+          [nodeKey]: {
+            hasMore: Boolean(data.hasMore),
+            total: data.total ?? items.length,
+            nextSkip: data.nextSkip ?? skip + items.length,
+          },
+        }));
         return items;
       } catch (err) {
         setError(err.message || "Unable to load node children.");
@@ -196,6 +227,29 @@ function AdminHierarchy({ token, onNavigate }) {
     },
     [token, yearFilter, loadingKeys]
   );
+
+  function renderLoadMore(tier, parentId, nodeKey, loadedCount) {
+    const pg = paginationByKey[nodeKey];
+    if (!pg?.hasMore) return null;
+    const busy = Boolean(loadingKeys[nodeKey]);
+    return (
+      <div className="hg-load-more-wrap">
+        <button
+          type="button"
+          className="hg-load-more-btn"
+          disabled={busy}
+          onClick={() =>
+            fetchChildren(tier, parentId, nodeKey, {
+              skip: pg.nextSkip,
+              append: true,
+            })
+          }
+        >
+          {busy ? "Loading more..." : `Load more (${loadedCount} of ${pg.total})`}
+        </button>
+      </div>
+    );
+  }
 
   const searchTerms = useMemo(
     () => search.trim().toLowerCase().split(/\s+/).filter(Boolean),
@@ -331,6 +385,17 @@ function AdminHierarchy({ token, onNavigate }) {
     if (tierKey === "subject") return `/api/admin/offerings/${item.id}`;
     if (tierKey === "teacher") return `/api/admin/users/${item.teacherId || item.id}`;
     return null;
+  }
+
+  function canModifyTier(tierKey) {
+    const adminType = user?.adminType || "super_admin";
+    if (adminType === "super_admin") return true;
+    if (adminType === "org_admin") return tierKey !== "org";
+    if (adminType === "institute_admin") return tierKey !== "org" && tierKey !== "inst";
+    if (adminType === "college_admin") {
+      return tierKey !== "org" && tierKey !== "inst" && tierKey !== "college";
+    }
+    return false;
   }
 
   async function saveDrawerEdit(e) {
@@ -1050,35 +1115,41 @@ function AdminHierarchy({ token, onNavigate }) {
                                                                                   </div>
                                                                                 ))
                                                                               )}
+                                                                              {renderLoadMore("subject", off.id, offKey, allocs.length)}
                                                                             </div>
                                                                           )}
                                                                         </div>
                                                                       );
                                                                     })
                                                                   )}
+                                                                  {renderLoadMore("prog", prog.id, progKey, offs.length)}
                                                                 </div>
                                                               )}
                                                             </div>
                                                           );
                                                         })
                                                       )}
+                                                      {renderLoadMore("college", col.id, colKey, progs.length)}
                                                     </div>
                                                   )}
                                                 </div>
                                               );
                                             })
                                           )}
+                                          {renderLoadMore("inst", inst.id, instKey, cols.length)}
                                         </div>
                                       )}
                                     </div>
                                   );
                                 })
                               )}
+                              {renderLoadMore("org", org.id, orgKey, insts.length)}
                             </div>
                           )}
                         </div>
                       );
                     })}
+                    {renderLoadMore("root", "", "year:root", organizations.length)}
                   </div>
                 )}
               </div>
@@ -1153,13 +1224,15 @@ function AdminHierarchy({ token, onNavigate }) {
               </div>
 
               <div className="hg-drawer-actions">
-                <button
-                  type="button"
-                  className="hg-act-btn primary"
-                  onClick={() => setIsEditing((v) => !v)}
-                >
-                  ✎ Edit
-                </button>
+                {canModifyTier(meta.tierKey) && (
+                  <button
+                    type="button"
+                    className="hg-act-btn primary"
+                    onClick={() => setIsEditing((v) => !v)}
+                  >
+                    ✎ Edit
+                  </button>
+                )}
                 <button
                   type="button"
                   className="hg-act-btn"
@@ -1167,14 +1240,16 @@ function AdminHierarchy({ token, onNavigate }) {
                 >
                   ⑂ Lineage graph
                 </button>
-                <button
-                  type="button"
-                  className="hg-act-btn danger"
-                  disabled={saving}
-                  onClick={softDeleteSelected}
-                >
-                  🗑 Soft-delete
-                </button>
+                {canModifyTier(meta.tierKey) && (
+                  <button
+                    type="button"
+                    className="hg-act-btn danger"
+                    disabled={saving}
+                    onClick={softDeleteSelected}
+                  >
+                    🗑 Soft-delete
+                  </button>
+                )}
               </div>
 
               <div className="hg-tabs" role="tablist">

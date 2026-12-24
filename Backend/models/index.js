@@ -11,4 +11,8 @@ module.exports = {
   StudentEnrollment: require("./StudentEnrollment"),
   Ica: require("./Ica"),
   AttendanceSession: require("./AttendanceSession"),
+  ScheduledTest: require("./ScheduledTest"),
+  Notification: require("./Notification"),
+  Question: require("./Question"),
+  QuizAttempt: require("./QuizAttempt"),
 };

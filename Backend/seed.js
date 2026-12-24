@@ -64,44 +64,63 @@ async function seed() {
   const defaultPasswordHash = await bcrypt.hash("password123", 10);
   const academicYear = "2026-27";
 
-  // 1. Organization (1), Institutions (2) & Colleges (2)
-  const qm = await Organization.create({
-    organizationCode: "QM",
-    name: "QM",
-  });
-
-  const [svkm, nmims] = await Institution.insertMany([
-    {
-      institutionCode: "SVKM",
-      name: "Shri Vile Parle Kelavani Mandal",
-      organizationId: qm._id,
-    },
-    {
-      institutionCode: "NMIMS",
-      name: "Narsee Monjee Institute of Management Studies",
-      organizationId: qm._id,
-    },
+  // 1. Organizations (3), Institutions (6) & Colleges (12)
+  const [qm, symbiosis, manipal] = await Organization.insertMany([
+    { organizationCode: "QM", name: "QM" },
+    { organizationCode: "SYMBIOSIS", name: "Symbiosis International Group" },
+    { organizationCode: "MANIPAL", name: "Manipal Academy Group" },
   ]);
 
-  const [djsce, mpstme] = await College.insertMany([
-    {
-      collegeCode: "DJSCE",
-      name: "Dwarkadas J. Sanghvi College of Engineering",
-      institutionId: svkm._id,
-    },
-    {
-      collegeCode: "MPSTME",
-      name: "Mukesh Patel School of Technology Management & Engineering",
-      institutionId: nmims._id,
-    },
+  const [svkm, nmims, siu, scdl, mahe, muj] = await Institution.insertMany([
+    { institutionCode: "SVKM", name: "Shri Vile Parle Kelavani Mandal", organizationId: qm._id },
+    { institutionCode: "NMIMS", name: "Narsee Monjee Institute of Management Studies", organizationId: qm._id },
+    { institutionCode: "SIU", name: "Symbiosis International University", organizationId: symbiosis._id },
+    { institutionCode: "SCDL", name: "Symbiosis Centre for Distance Learning", organizationId: symbiosis._id },
+    { institutionCode: "MAHE", name: "Manipal Academy of Higher Education", organizationId: manipal._id },
+    { institutionCode: "MUJ", name: "Manipal University Jaipur", organizationId: manipal._id },
   ]);
 
-  // 2. Programmes (4: 2 per college)
+  const [djsce, mpstme, spit, sbm, sit, sibm, scs, sms, mit, soc, foe, fom] = await College.insertMany([
+    { collegeCode: "DJSCE", name: "Dwarkadas J. Sanghvi College of Engineering", institutionId: svkm._id },
+    { collegeCode: "MPSTME", name: "Mukesh Patel School of Technology Management & Engineering", institutionId: nmims._id },
+    { collegeCode: "SPIT", name: "Sardar Patel Institute of Technology", institutionId: svkm._id },
+    { collegeCode: "SBM", name: "School of Business Management", institutionId: nmims._id },
+    { collegeCode: "SIT", name: "Symbiosis Institute of Technology", institutionId: siu._id },
+    { collegeCode: "SIBM", name: "Symbiosis Institute of Business Management", institutionId: siu._id },
+    { collegeCode: "SCS", name: "School of Computer Studies", institutionId: scdl._id },
+    { collegeCode: "SMS", name: "School of Management Studies", institutionId: scdl._id },
+    { collegeCode: "MIT", name: "Manipal Institute of Technology", institutionId: mahe._id },
+    { collegeCode: "SOC", name: "School of Communication", institutionId: mahe._id },
+    { collegeCode: "FOE", name: "Faculty of Engineering", institutionId: muj._id },
+    { collegeCode: "FOM", name: "Faculty of Management", institutionId: muj._id },
+  ]);
+
+  // 2. Programmes (24: 2 per college)
   const progSpecs = [
-    { _id: new mongoose.Types.ObjectId(), code: "BTECH_CS", name: "Bachelor of Technology in Computer Science", collegeId: djsce._id },
-    { _id: new mongoose.Types.ObjectId(), code: "BTECH_IT", name: "Bachelor of Technology in Information Technology", collegeId: djsce._id },
-    { _id: new mongoose.Types.ObjectId(), code: "BTECH_AI", name: "Bachelor of Technology in Artificial Intelligence", collegeId: mpstme._id },
-    { _id: new mongoose.Types.ObjectId(), code: "BTECH_DS", name: "Bachelor of Technology in Data Science", collegeId: mpstme._id },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_CS", name: "Bachelor of Technology in Computer Science", collegeId: djsce._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_IT", name: "Bachelor of Technology in Information Technology", collegeId: djsce._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_AI", name: "Bachelor of Technology in Artificial Intelligence", collegeId: mpstme._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 120 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_DS", name: "Bachelor of Technology in Data Science", collegeId: mpstme._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 120 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_ECE", name: "Bachelor of Technology in Electronics & Communication", collegeId: spit._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "MCA_SPIT", name: "Master of Computer Applications", collegeId: spit._id, level: "Postgraduate", deliveryMode: "On Campus", credits: 80 },
+    { _id: new mongoose.Types.ObjectId(), code: "MBA_CORE", name: "Master of Business Administration", collegeId: sbm._id, level: "Postgraduate", deliveryMode: "On Campus", credits: 100 },
+    { _id: new mongoose.Types.ObjectId(), code: "BBA_FINTECH", name: "BBA in Fintech", collegeId: sbm._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 120 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_CYBER", name: "B.Tech in Cyber Security", collegeId: sit._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_ROBOTICS", name: "B.Tech in Robotics & Automation", collegeId: sit._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "MBA_ANALYTICS", name: "MBA in Business Analytics", collegeId: sibm._id, level: "Postgraduate", deliveryMode: "Hybrid", credits: 96 },
+    { _id: new mongoose.Types.ObjectId(), code: "MBA_FIN", name: "MBA in Finance", collegeId: sibm._id, level: "Postgraduate", deliveryMode: "On Campus", credits: 96 },
+    { _id: new mongoose.Types.ObjectId(), code: "BCA_ONLINE", name: "Bachelor of Computer Applications", collegeId: scs._id, level: "Undergraduate", deliveryMode: "Online", credits: 120 },
+    { _id: new mongoose.Types.ObjectId(), code: "MSC_DS", name: "M.Sc in Data Science", collegeId: scs._id, level: "Postgraduate", deliveryMode: "Online", credits: 80 },
+    { _id: new mongoose.Types.ObjectId(), code: "PGDM_EXEC", name: "PG Diploma in Management", collegeId: sms._id, level: "Diploma", deliveryMode: "Online", credits: 45 },
+    { _id: new mongoose.Types.ObjectId(), code: "BBA_INTL", name: "BBA in International Business", collegeId: sms._id, level: "Undergraduate", deliveryMode: "Hybrid", credits: 120 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_CLOUD", name: "B.Tech in Cloud Engineering", collegeId: mit._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_IOT", name: "B.Tech in Internet of Things", collegeId: mit._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "BA_MEDIA", name: "BA in Media & Communication", collegeId: soc._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 120 },
+    { _id: new mongoose.Types.ObjectId(), code: "MA_JOURNALISM", name: "MA in Digital Journalism", collegeId: soc._id, level: "Postgraduate", deliveryMode: "Hybrid", credits: 80 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_MECH", name: "B.Tech in Mechanical Engineering", collegeId: foe._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "BTECH_CIVIL", name: "B.Tech in Civil Engineering", collegeId: foe._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 160 },
+    { _id: new mongoose.Types.ObjectId(), code: "BCOM_HONS", name: "B.Com (Honours)", collegeId: fom._id, level: "Undergraduate", deliveryMode: "On Campus", credits: 120 },
+    { _id: new mongoose.Types.ObjectId(), code: "MBA_MKT", name: "MBA in Marketing", collegeId: fom._id, level: "Postgraduate", deliveryMode: "On Campus", credits: 96 },
   ];
 
   // 3. Teachers (20: 5 per programme)
@@ -137,7 +156,7 @@ async function seed() {
     }
   }
 
-  // 4. Students (360: 4 programmes * 3 divisions * 30 students; 15/15 per batch)
+  // 4. Students (30/div for first 4 programmes = 360, 15/div for remaining 20 = 900 -> 1,260 total)
   const fixedNames = [
     { name: "Rohan Patel", email: "rohan.patel@svkm.edu.in", area: "Borivali" },
     { name: "Ananya Iyer", email: "ananya.iyer@svkm.edu.in", area: "Dadar" },
@@ -148,15 +167,18 @@ async function seed() {
   const divisions = ["A", "B", "C"];
   const studentDocs = [];
   const studentMeta = [];
+  let stuGlobalCounter = 0;
 
   for (let pIdx = 0; pIdx < progSpecs.length; pIdx += 1) {
     const prog = progSpecs[pIdx];
+    const perDiv = pIdx < 4 ? 30 : 12;
     for (let dIdx = 0; dIdx < divisions.length; dIdx += 1) {
       const division = divisions[dIdx];
-      for (let s = 0; s < 30; s += 1) {
-        const globalIdx = pIdx * 90 + dIdx * 30 + s;
-        const sapId = `60004220${String(globalIdx + 1).padStart(3, "0")}`;
-        const batch = s < 15 ? `${division}1` : `${division}2`;
+      for (let s = 0; s < perDiv; s += 1) {
+        const globalIdx = stuGlobalCounter;
+        stuGlobalCounter += 1;
+        const sapId = `6000422${String(globalIdx + 1).padStart(4, "0")}`;
+        const batch = s < Math.ceil(perDiv / 2) ? `${division}1` : `${division}2`;
         const preset = globalIdx < 4 ? fixedNames[globalIdx] : null;
         const first = FIRST_NAMES[globalIdx % FIRST_NAMES.length];
         const last = LAST_NAMES[Math.floor(globalIdx / FIRST_NAMES.length) % LAST_NAMES.length];
@@ -169,7 +191,7 @@ async function seed() {
           name: preset ? preset.name : `${first} ${last}`,
           programmeId: prog._id,
           collegeId: prog.collegeId,
-          phone: `+91987651${String(globalIdx + 1).padStart(4, "0")}`,
+          phone: `+9198765${String(globalIdx + 1).padStart(5, "0")}`,
           address: `${preset ? preset.area : AREAS[globalIdx % AREAS.length]}, Mumbai`,
         });
 
@@ -178,21 +200,76 @@ async function seed() {
     }
   }
 
-  const insertedUsers = await User.insertMany([
+  const adminDocs = [
     {
       sapId: "10000000001",
       email: "admin@svkm.edu.in",
       passwordHash: defaultPasswordHash,
       role: "admin",
+      adminType: "super_admin",
       name: "System Admin",
       phone: "+919876500000",
     },
+    {
+      sapId: "10000000002",
+      email: "orgadmin.qm@svkm.edu.in",
+      passwordHash: defaultPasswordHash,
+      role: "admin",
+      adminType: "org_admin",
+      organizationId: qm._id,
+      name: "QM Org Admin",
+      phone: "+919876500001",
+    },
+    {
+      sapId: "10000000003",
+      email: "instadmin.svkm@svkm.edu.in",
+      passwordHash: defaultPasswordHash,
+      role: "admin",
+      adminType: "institute_admin",
+      institutionId: svkm._id,
+      name: "SVKM Institute Admin",
+      phone: "+919876500002",
+    },
+    {
+      sapId: "10000000004",
+      email: "instadmin.nmims@svkm.edu.in",
+      passwordHash: defaultPasswordHash,
+      role: "admin",
+      adminType: "institute_admin",
+      institutionId: nmims._id,
+      name: "NMIMS Institute Admin",
+      phone: "+919876500003",
+    },
+    {
+      sapId: "10000000005",
+      email: "collegeadmin.djsce@svkm.edu.in",
+      passwordHash: defaultPasswordHash,
+      role: "admin",
+      adminType: "college_admin",
+      collegeId: djsce._id,
+      name: "DJSCE College Admin",
+      phone: "+919876500004",
+    },
+    {
+      sapId: "10000000006",
+      email: "collegeadmin.mpstme@svkm.edu.in",
+      passwordHash: defaultPasswordHash,
+      role: "admin",
+      adminType: "college_admin",
+      collegeId: mpstme._id,
+      name: "MPSTME College Admin",
+      phone: "+919876500005",
+    },
+  ];
+
+  const insertedUsers = await User.insertMany([
+    ...adminDocs,
     ...facultyDocs,
     ...studentDocs,
   ]);
 
-  const faculty = insertedUsers.slice(1, 21);
-  const students = insertedUsers.slice(21);
+  const faculty = insertedUsers.slice(adminDocs.length, adminDocs.length + facultyDocs.length);
+  const students = insertedUsers.slice(adminDocs.length + facultyDocs.length);
   const hod = faculty[0];
   const prof = faculty[1];
 
@@ -201,6 +278,9 @@ async function seed() {
       _id: p._id,
       programmeCode: p.code,
       name: p.name,
+      level: p.level,
+      deliveryMode: p.deliveryMode,
+      credits: p.credits,
       hodId: faculty[idx * 5]._id,
       collegeId: p.collegeId,
     }))
@@ -258,6 +338,33 @@ async function seed() {
     { subjectCode: "DS303", syllabusYear: "2026", name: "Data Visualization", credits: 4, isElective: false, hasTheory: true, hasLab: true },
   ]);
 
+  const extraUniqueSpecs = [];
+  const TOPIC_NAMES = [
+    "Algorithms & Complexity", "Software Testing", "Distributed Systems",
+    "Quantum Computing", "Computer Vision", "Financial Econometrics",
+    "Operations Research", "Digital Marketing", "Supply Chain Systems",
+    "Ethical Hacking", "Network Forensics", "Embedded Systems",
+    "Autonomous Control", "Predictive Modeling", "Corporate Finance",
+    "UI/UX Engineering", "Big Data Pipelines", "Edge Computing",
+    "Media Ethics", "Broadcast Production", "Thermodynamics",
+    "Structural Analysis", "Business Law", "Brand Strategy",
+  ];
+  for (let pIdx = 4; pIdx < progSpecs.length; pIdx += 1) {
+    const prefix = progSpecs[pIdx].code.replace(/[^A-Z]/g, "").slice(0, 4);
+    for (let u = 1; u <= 3; u += 1) {
+      extraUniqueSpecs.push({
+        subjectCode: `${prefix}${300 + pIdx * 3 + u}`,
+        syllabusYear: "2026",
+        name: `${TOPIC_NAMES[(pIdx + u) % TOPIC_NAMES.length]} (${progSpecs[pIdx].code})`,
+        credits: u === 2 ? 3 : 4,
+        isElective: u === 3,
+        hasTheory: true,
+        hasLab: u !== 2,
+      });
+    }
+  }
+  const extraUniqueSubjects = await Subject.insertMany(extraUniqueSpecs);
+
   const sharedSubjects = [sShared1, sShared2, sShared3, sShared4];
   const uniqueByProg = [
     [csU1, csU2, csU3],
@@ -265,6 +372,10 @@ async function seed() {
     [aiU1, aiU2, aiU3],
     [dsU1, dsU2, dsU3],
   ];
+  for (let pIdx = 4; pIdx < progSpecs.length; pIdx += 1) {
+    const base = (pIdx - 4) * 3;
+    uniqueByProg.push(extraUniqueSubjects.slice(base, base + 3));
+  }
 
   // 7. Subject Offerings (7 active per programme = 28 active + 1 inactive)
   const semesterStartDate = new Date("2026-07-01T00:00:00Z");
@@ -362,7 +473,9 @@ async function seed() {
       });
     }
   }
-  await StudentEnrollment.insertMany(enrollments);
+  for (let i = 0; i < enrollments.length; i += 1000) {
+    await StudentEnrollment.insertMany(enrollments.slice(i, i + 1000));
+  }
 
   // 10. Attendance Sessions (Dec 17 for testQueries + 15 lectures per allocation across Jul-Oct 2026)
   const rosterMap = new Map();
@@ -422,8 +535,8 @@ async function seed() {
     const roster = rosterMap.get(`${alloc.programmeId}:${alloc.division}:${alloc.batch || "ALL"}`) || [];
     const hours = alloc.type === "Lab" ? 2 : 1;
 
-    for (let lec = 0; lec < 15; lec += 1) {
-      const dayOffset = lec * 7 + (aIdx % 6);
+    for (let lec = 0; lec < 8; lec += 1) {
+      const dayOffset = lec * 12 + (aIdx % 6);
       const slotMinutes = (aIdx % 12) * 30;
       const startTime = new Date(jul1Ms + dayOffset * oneDayMs + slotMinutes * 60 * 1000);
       const endTime = new Date(startTime.getTime() + hours * 60 * 60 * 1000);
@@ -439,7 +552,7 @@ async function seed() {
         batch: alloc.batch,
         type: alloc.type,
         hours,
-        isExtra: lec === 14,
+        isExtra: lec === 7,
         startTime,
         endTime,
         records: roster.map((s, sIdx) => {
@@ -458,30 +571,8 @@ async function seed() {
     await AttendanceSession.insertMany(sessions.slice(i, i + 200));
   }
 
-  // 11. ICA Marks (CS301 Test1 for all 360 students)
-  const icaDocs = students.map((stu, idx) => {
-    const m = studentMeta[idx];
-    const teacher = idx < 30 ? prof._id : faculty[m.progIdx * 5]._id;
-    const isAbsent = idx === 2 || (idx > 3 && idx % 17 === 0);
-    const marks = idx === 0 ? 18 : idx === 1 ? 15 : idx === 3 ? 19 : isAbsent ? null : 12 + (idx % 9);
-    return {
-      studentId: stu._id,
-      subjectId: sShared1._id,
-      programmeId: m.programmeId,
-      teacherId: teacher,
-      examType: "Test1",
-      academicYear,
-      semester: 3,
-      maxMarks: 20,
-      marksAwarded: marks,
-      status: isAbsent ? "ABSENT" : "PRESENT",
-      lastModifiedBy: teacher,
-    };
-  });
-  await Ica.insertMany(icaDocs);
-
   console.log(
-    `Seeded QM: 2 institutions (SVKM -> DJSCE, NMIMS -> MPSTME), 4 programmes (2/college), 7 active subjects/prog (4 shared + 3 unique), ${faculty.length} teachers (5/prog), ${students.length} students (30/div, 15/15 batch), ${sessions.length} lectures!`
+    `Seeded 3 organizations (QM, SYMBIOSIS, MANIPAL), 6 institutions, 12 colleges, ${programmes.length} programmes, ${offerings.length} offerings, ${faculty.length} teachers, ${students.length} students, ${sessions.length} lectures!`
   );
 
   await mongoose.disconnect();

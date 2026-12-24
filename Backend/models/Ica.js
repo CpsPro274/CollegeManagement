@@ -25,7 +25,7 @@ const icaSchema = new mongoose.Schema(
     },
     examType: {
       type: String,
-      enum: ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab"],
+      enum: ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz"],
       required: true,
     },
     academicYear: academicYearField,

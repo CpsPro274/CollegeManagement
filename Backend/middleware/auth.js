@@ -39,7 +39,7 @@ async function requireAuth(req, res, next) {
 
   try {
     const user = await User.findById(payload.userId)
-      .select("sapId role isActive isDeleted +tokenVersion")
+      .select("sapId role adminType organizationId institutionId collegeId programmeId isActive isDeleted +tokenVersion")
       .lean();
 
     if (!user || !user.isActive || user.isDeleted) {
@@ -57,6 +57,11 @@ async function requireAuth(req, res, next) {
       userId: String(user._id),
       sapId: user.sapId,
       role: user.role,
+      adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
+      organizationId: user.organizationId ? String(user.organizationId) : null,
+      institutionId: user.institutionId ? String(user.institutionId) : null,
+      collegeId: user.collegeId ? String(user.collegeId) : null,
+      programmeId: user.programmeId ? String(user.programmeId) : null,
     };
     return next();
   } catch (err) {

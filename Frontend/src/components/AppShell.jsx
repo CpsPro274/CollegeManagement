@@ -1,3 +1,4 @@
+import { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
 import "./AppShell.css";
 
@@ -10,16 +11,76 @@ function AppShell({
   onNavigate,
   homePath = "/",
   userRole,
+  token,
 }) {
   const isAttendance =
     currentPath === "/" ||
     currentPath === "/attendance" ||
     (userRole === "admin" && currentPath === "/admin");
   const isIca = currentPath === "/ica";
+  const isCalendar = currentPath === "/calendar";
   const isGraph = currentPath === "/admin/graph";
   const isHierarchy = currentPath === "/admin/hierarchy";
   const isProfile = currentPath === "/profile";
   const isProgrammes = currentPath === "/admin/program" || currentPath === "/admin/programs";
+
+  const [notifOpen, setNotifOpen] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const notifWrapRef = useRef(null);
+
+  const loadNotifications = useCallback(async () => {
+    if (userRole !== "student" || !token) return;
+    try {
+      const res = await fetch("/api/student/notifications", {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+      if (!res.ok) return;
+      const data = await res.json().catch(() => ({}));
+      setNotifications(data.notifications || []);
+      setUnreadCount(data.unreadCount || 0);
+    } catch {
+      // ignore transient polling failure
+    }
+  }, [userRole, token]);
+
+  useEffect(() => {
+    loadNotifications();
+  }, [loadNotifications, currentPath]);
+
+  useEffect(() => {
+    if (!notifOpen) return undefined;
+    const onDocClick = (e) => {
+      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener("mousedown", onDocClick);
+    return () => document.removeEventListener("mousedown", onDocClick);
+  }, [notifOpen]);
+
+  async function markOneRead(n) {
+    if (!n.isRead && token) {
+      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
+      setUnreadCount((c) => Math.max(0, c - 1));
+      fetch(`/api/student/notifications/${n.id}/read`, {
+        method: "PATCH",
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {});
+    }
+    setNotifOpen(false);
+    onNavigate("/calendar");
+  }
+
+  async function markAllRead() {
+    if (!token) return;
+    setNotifications((prev) => prev.map((x) => ({ ...x, isRead: true })));
+    setUnreadCount(0);
+    fetch("/api/student/notifications/read-all", {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+    }).catch(() => {});
+  }
 
   return (
     <div className="app-shell">
@@ -51,6 +112,16 @@ function AppShell({
             >
               ICA
             </button>
+            {(userRole === "faculty" || userRole === "student") && (
+              <button
+                type="button"
+                className={`topbar-nav-btn ${isCalendar ? "active" : ""}`}
+                aria-current={isCalendar ? "page" : undefined}
+                onClick={() => onNavigate("/calendar")}
+              >
+                Calendar
+              </button>
+            )}
             {userRole === "admin" && (
               <>
                 <button
@@ -83,6 +154,66 @@ function AppShell({
         </div>
 
         <div className="app-topbar-actions">
+          {userRole === "student" && (
+            <div className="notif-wrap" ref={notifWrapRef}>
+              <button
+                type="button"
+                className="notif-bell-btn"
+                aria-label="Test notifications"
+                aria-expanded={notifOpen}
+                onClick={() => {
+                  const next = !notifOpen;
+                  setNotifOpen(next);
+                  if (next) loadNotifications();
+                }}
+              >
+                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+                </svg>
+                {unreadCount > 0 && (
+                  <span className="notif-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>
+                )}
+              </button>
+              {notifOpen && (
+                <div className="notif-dropdown" role="dialog" aria-label="Notifications">
+                  <div className="notif-head">
+                    <strong>Notifications</strong>
+                    {unreadCount > 0 && (
+                      <button type="button" className="notif-mark-all" onClick={markAllRead}>
+                        Mark all read
+                      </button>
+                    )}
+                  </div>
+                  <div className="notif-list">
+                    {notifications.length === 0 ? (
+                      <p className="notif-empty">No notifications yet.</p>
+                    ) : (
+                      notifications.map((n) => (
+                        <button
+                          key={n.id}
+                          type="button"
+                          className={`notif-item ${n.isRead ? "" : "unread"}`}
+                          onClick={() => markOneRead(n)}
+                        >
+                          <div className="notif-item-top">
+                            <strong>{n.title}</strong>
+                            <span>
+                              {new Date(n.createdAt).toLocaleDateString("en-IN", {
+                                day: "numeric",
+                                month: "short",
+                              })}
+                            </span>
+                          </div>
+                          <p>{n.message}</p>
+                        </button>
+                      ))
+                    )}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
           <button
             type="button"
             className={`topbar-nav-btn ${isProfile ? "active" : ""}`}

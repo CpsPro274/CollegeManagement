@@ -16,6 +16,7 @@ const {
   Ica,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
+const { resolveAdminScope } = require("../middleware/adminScope");
 
 const router = express.Router();
 
@@ -36,6 +37,9 @@ const USER_ALLOWED_FIELDS = [
   "sapId",
   "email",
   "role",
+  "adminType",
+  "organizationId",
+  "institutionId",
   "name",
   "phone",
   "address",
@@ -126,14 +130,107 @@ const ICA_ALLOWED_FIELDS = [
   "status",
 ];
 
-function requireAdmin(req, res, next) {
-  if (!req.user || req.user.role !== "admin") {
-    return res.status(403).json({ message: "Admin access required" });
+router.use(requireAuth, resolveAdminScope);
+
+function getScopeFilter(scope, key) {
+  if (!scope || scope.isSuper) return {};
+  switch (key) {
+    case "/organizations":
+    case "organizations":
+      return scope.organizationId ? { _id: scope.organizationId } : { _id: null };
+    case "/institutions":
+    case "institutions":
+      return { _id: { $in: scope.institutionIds || [] } };
+    case "/colleges":
+    case "colleges":
+      return { _id: { $in: scope.collegeIds || [] } };
+    case "/programmes":
+    case "programmes":
+      return { _id: { $in: scope.programmeIds || [] } };
+    case "/offerings":
+    case "offerings":
+    case "/allocations":
+    case "allocations":
+    case "/academic-records":
+    case "academicRecords":
+    case "/enrollments":
+    case "enrollments":
+    case "/attendance":
+    case "attendance":
+    case "/ica":
+    case "ica":
+      return { programmeId: { $in: scope.programmeIds || [] } };
+    case "/users":
+    case "users":
+      return {
+        $or: [
+          { programmeId: { $in: scope.programmeIds || [] } },
+          { collegeId: { $in: scope.collegeIds || [] } },
+          ...(scope.institutionIds?.length ? [{ institutionId: { $in: scope.institutionIds } }] : []),
+          ...(scope.organizationId && scope.type === "org_admin"
+            ? [{ organizationId: scope.organizationId }]
+            : []),
+        ],
+      };
+    default:
+      return {};
   }
-  return next();
 }
 
-router.use(requireAuth, requireAdmin);
+function assertWriteScope(scope, path, target = {}) {
+  if (!scope || scope.isSuper) return;
+  const inSet = (arr, id) => Boolean(id && Array.isArray(arr) && arr.includes(String(id)));
+
+  if (path === "/organizations") {
+    throw httpError(403, "Only Super Admin can modify organizations");
+  }
+  if (path === "/institutions") {
+    if (scope.type !== "org_admin") {
+      throw httpError(403, "Only Super Admin or Org Admin can modify institutions");
+    }
+    const orgId = target.organizationId;
+    if (orgId && String(orgId) !== String(scope.organizationId)) {
+      throw httpError(403, "Institution is outside your organization scope");
+    }
+    return;
+  }
+  if (path === "/colleges") {
+    if (scope.type === "college_admin") {
+      throw httpError(403, "College Admin cannot create or delete colleges");
+    }
+    if (target.institutionId && !inSet(scope.institutionIds, target.institutionId)) {
+      throw httpError(403, "College is outside your scope");
+    }
+    if (target._id && !inSet(scope.collegeIds, target._id)) {
+      throw httpError(403, "College is outside your scope");
+    }
+    return;
+  }
+  if (path === "/programmes") {
+    const colId = target.collegeId;
+    if (colId && !inSet(scope.collegeIds, colId)) {
+      throw httpError(403, "Programme is outside your college scope");
+    }
+    if (target._id && !inSet(scope.programmeIds, target._id)) {
+      throw httpError(403, "Programme is outside your scope");
+    }
+    return;
+  }
+  if (
+    [
+      "/offerings",
+      "/allocations",
+      "/academic-records",
+      "/enrollments",
+      "/attendance",
+      "/ica",
+    ].includes(path)
+  ) {
+    if (target.programmeId && !inSet(scope.programmeIds, target.programmeId)) {
+      throw httpError(403, "Record is outside your programme scope");
+    }
+  }
+}
 
 function isValidObjectId(id) {
   return typeof id === "string"
@@ -317,7 +414,10 @@ function registerStandardCrud({
       if (pagination.error) {
         return res.status(400).json({ message: pagination.error });
       }
-      const filter = deletedFilter(req.query.includeDeleted);
+      const filter = {
+        ...deletedFilter(req.query.includeDeleted),
+        ...getScopeFilter(req.adminScope, path),
+      };
       let q = Model.find(filter).sort(sort).skip(pagination.skip).limit(pagination.limit);
       for (const pop of populate) q = q.populate(pop);
       const [total, items] = await Promise.all([
@@ -339,9 +439,11 @@ function registerStandardCrud({
   router.post(path, async (req, res) => {
     try {
       let payload = pickFields(req.body || {}, allowedFields);
+      assertWriteScope(req.adminScope, path, payload);
       if (beforeCreate) {
         payload = await beforeCreate(payload, req);
       }
+      assertWriteScope(req.adminScope, path, payload);
       const doc = await Model.create(payload);
       return res.status(201).json({ item: doc });
     } catch (err) {
@@ -356,7 +458,9 @@ function registerStandardCrud({
       }
       const doc = await Model.findById(req.params.id);
       if (!doc) return res.status(404).json({ message: `${label} not found` });
+      assertWriteScope(req.adminScope, path, doc);
       let payload = pickFields(req.body || {}, allowedFields);
+      assertWriteScope(req.adminScope, path, payload);
       if (beforeUpdate) {
         payload = await beforeUpdate(payload, doc, req);
       }
@@ -375,8 +479,10 @@ function registerStandardCrud({
       if (!isValidObjectId(req.params.id)) {
         return res.status(400).json({ message: `Invalid ${label} id` });
       }
+      const existing = await Model.findById(req.params.id).lean();
+      if (!existing) return res.status(404).json({ message: `${label} not found` });
+      assertWriteScope(req.adminScope, path, existing);
       const doc = await softDeleteById(Model, req.params.id, softDeleteExtra);
-      if (!doc) return res.status(404).json({ message: `${label} not found` });
       return res.json({ item: doc, message: `${label} soft-deleted` });
     } catch (err) {
       return handleError(res, err, `Failed to soft-delete ${label}`);
@@ -388,8 +494,10 @@ function registerStandardCrud({
       if (!isValidObjectId(req.params.id)) {
         return res.status(400).json({ message: `Invalid ${label} id` });
       }
+      const existing = await Model.findById(req.params.id).lean();
+      if (!existing) return res.status(404).json({ message: `${label} not found` });
+      assertWriteScope(req.adminScope, path, existing);
       const doc = await restoreById(Model, req.params.id, restoreExtra);
-      if (!doc) return res.status(404).json({ message: `${label} not found` });
       return res.json({ item: doc, message: `${label} restored` });
     } catch (err) {
       return handleError(res, err, `Failed to restore ${label}`);
@@ -398,7 +506,7 @@ function registerStandardCrud({
 }
 
 // GET /api/admin/overview
-router.get("/overview", async (_req, res) => {
+router.get("/overview", async (req, res) => {
   try {
     const models = [
       ["organizations", Organization],
@@ -418,9 +526,10 @@ router.get("/overview", async (_req, res) => {
     const counts = {};
     await Promise.all(
       models.map(async ([key, Model]) => {
+        const scopeFilter = getScopeFilter(req.adminScope, key);
         const [active, deleted] = await Promise.all([
-          Model.countDocuments({ isDeleted: { $ne: true } }),
-          Model.countDocuments({ isDeleted: true }),
+          Model.countDocuments({ isDeleted: { $ne: true }, ...scopeFilter }),
+          Model.countDocuments({ isDeleted: true, ...scopeFilter }),
         ]);
         counts[key] = { active, deleted };
       })
@@ -440,7 +549,10 @@ router.get("/users", async (req, res) => {
       return res.status(400).json({ message: pagination.error });
     }
 
-    const filter = deletedFilter(req.query.includeDeleted);
+    const filter = {
+      ...deletedFilter(req.query.includeDeleted),
+      ...getScopeFilter(req.adminScope, "users"),
+    };
     if (req.query.role !== undefined && req.query.role !== "") {
       if (typeof req.query.role !== "string" || !ALLOWED_ROLES.has(req.query.role)) {
         return res.status(400).json({ message: "Invalid role filter" });
@@ -483,9 +595,33 @@ router.post("/users", async (req, res) => {
     }
 
     const payload = pickFields(body, USER_ALLOWED_FIELDS);
-    for (const refKey of ["programmeId", "collegeId", "designation", "phone", "address"]) {
+    for (const refKey of [
+      "programmeId",
+      "collegeId",
+      "organizationId",
+      "institutionId",
+      "adminType",
+      "designation",
+      "phone",
+      "address",
+    ]) {
       if (Object.prototype.hasOwnProperty.call(payload, refKey)) {
         payload[refKey] = normalizeOptionalRef(payload[refKey]);
+      }
+    }
+
+    if (!req.adminScope.isSuper) {
+      if (payload.role === "admin") {
+        return res.status(403).json({ message: "Only Super Admin can create admin users" });
+      }
+      payload.adminType = null;
+      payload.organizationId = null;
+      payload.institutionId = null;
+      if (payload.programmeId && !req.adminScope.programmeIds.includes(String(payload.programmeId))) {
+        return res.status(403).json({ message: "User programme is outside your scope" });
+      }
+      if (payload.collegeId && !req.adminScope.collegeIds.includes(String(payload.collegeId))) {
+        return res.status(403).json({ message: "User college is outside your scope" });
       }
     }
 
@@ -536,9 +672,35 @@ router.patch("/users/:id", async (req, res) => {
     }
 
     const payload = pickFields(body, USER_ALLOWED_FIELDS);
-    for (const refKey of ["programmeId", "collegeId", "designation", "phone", "address"]) {
+    for (const refKey of [
+      "programmeId",
+      "collegeId",
+      "organizationId",
+      "institutionId",
+      "adminType",
+      "designation",
+      "phone",
+      "address",
+    ]) {
       if (Object.prototype.hasOwnProperty.call(payload, refKey)) {
         payload[refKey] = normalizeOptionalRef(payload[refKey]);
+      }
+    }
+
+    if (!req.adminScope.isSuper) {
+      if (doc.role === "admin" || payload.role === "admin") {
+        return res.status(403).json({ message: "Only Super Admin can modify admin users" });
+      }
+      delete payload.adminType;
+      delete payload.organizationId;
+      delete payload.institutionId;
+      const targetProg = payload.programmeId !== undefined ? payload.programmeId : doc.programmeId;
+      const targetCol = payload.collegeId !== undefined ? payload.collegeId : doc.collegeId;
+      if (
+        (targetProg && !req.adminScope.programmeIds.includes(String(targetProg))) ||
+        (targetCol && !req.adminScope.collegeIds.includes(String(targetCol)))
+      ) {
+        return res.status(403).json({ message: "User is outside your scope" });
       }
     }
 
@@ -1264,7 +1426,7 @@ registerStandardCrud({
 });
 
 // GET /api/admin/graph — Relationship graph: Organizations -> Institutions -> Colleges -> Programmes -> Subjects -> Teachers -> Batches/Students
-router.get("/graph", async (_req, res) => {
+router.get("/graph", async (req, res) => {
   try {
     const activeFilter = { isDeleted: { $ne: true } };
 
@@ -1279,10 +1441,18 @@ router.get("/graph", async (_req, res) => {
       recordDocs,
       enrollmentDocs,
     ] = await Promise.all([
-      Organization.find(activeFilter).sort({ organizationCode: 1 }).lean(),
-      Institution.find(activeFilter).sort({ institutionCode: 1 }).lean(),
-      College.find(activeFilter).sort({ collegeCode: 1 }).lean(),
-      Programme.find(activeFilter).sort({ programmeCode: 1 }).lean(),
+      Organization.find({ ...activeFilter, ...getScopeFilter(req.adminScope, "organizations") })
+        .sort({ organizationCode: 1 })
+        .lean(),
+      Institution.find({ ...activeFilter, ...getScopeFilter(req.adminScope, "institutions") })
+        .sort({ institutionCode: 1 })
+        .lean(),
+      College.find({ ...activeFilter, ...getScopeFilter(req.adminScope, "colleges") })
+        .sort({ collegeCode: 1 })
+        .lean(),
+      Programme.find({ ...activeFilter, ...getScopeFilter(req.adminScope, "programmes") })
+        .sort({ programmeCode: 1 })
+        .lean(),
       Subject.find(activeFilter).select("_id").lean(),
       SubjectOffering.find({ ...activeFilter, isActive: true })
         .populate({
@@ -1484,12 +1654,27 @@ router.get("/hierarchy/children", async (req, res) => {
     const tier = String(req.query.tier || "root").trim();
     const parentId = req.query.parentId ? String(req.query.parentId).trim() : "";
     const academicYear = req.query.academicYear ? String(req.query.academicYear).trim() : "";
+    const pagination = parsePagination(req.query, 50, 50);
+    if (pagination.error) {
+      return res.status(400).json({ message: pagination.error });
+    }
+    const { limit, skip } = pagination;
     const activeFilter = { isDeleted: { $ne: true } };
 
     if (tier === "root") {
-      const [orgDocs, years] = await Promise.all([
-        Organization.find(activeFilter).sort({ organizationCode: 1 }).lean(),
-        SubjectOffering.distinct("academicYear", { ...activeFilter, isActive: true }),
+      const rootFilter = { ...activeFilter, ...getScopeFilter(req.adminScope, "organizations") };
+      const [total, orgDocs, years] = await Promise.all([
+        Organization.countDocuments(rootFilter),
+        Organization.find(rootFilter)
+          .sort({ organizationCode: 1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+        SubjectOffering.distinct("academicYear", {
+          ...activeFilter,
+          isActive: true,
+          ...getScopeFilter(req.adminScope, "offerings"),
+        }),
       ]);
       const items = orgDocs.map((o) => ({
         id: o._id.toString(),
@@ -1500,6 +1685,11 @@ router.get("/hierarchy/children", async (req, res) => {
       }));
       return res.json({
         items,
+        total,
+        limit,
+        skip,
+        hasMore: skip + orgDocs.length < total,
+        nextSkip: skip + orgDocs.length,
         academicYears: years.filter(Boolean).sort().reverse(),
       });
     }
@@ -1509,9 +1699,15 @@ router.get("/hierarchy/children", async (req, res) => {
     }
 
     if (tier === "org") {
-      const docs = await Institution.find({ ...activeFilter, organizationId: parentId })
-        .sort({ institutionCode: 1 })
-        .lean();
+      const filter = {
+        ...activeFilter,
+        organizationId: parentId,
+        ...getScopeFilter(req.adminScope, "institutions"),
+      };
+      const [total, docs] = await Promise.all([
+        Institution.countDocuments(filter),
+        Institution.find(filter).sort({ institutionCode: 1 }).skip(skip).limit(limit).lean(),
+      ]);
       return res.json({
         items: docs.map((i) => ({
           id: i._id.toString(),
@@ -1521,13 +1717,24 @@ router.get("/hierarchy/children", async (req, res) => {
           createdAt: i.createdAt,
           updatedAt: i.updatedAt,
         })),
+        total,
+        limit,
+        skip,
+        hasMore: skip + docs.length < total,
+        nextSkip: skip + docs.length,
       });
     }
 
     if (tier === "inst") {
-      const docs = await College.find({ ...activeFilter, institutionId: parentId })
-        .sort({ collegeCode: 1 })
-        .lean();
+      const filter = {
+        ...activeFilter,
+        institutionId: parentId,
+        ...getScopeFilter(req.adminScope, "colleges"),
+      };
+      const [total, docs] = await Promise.all([
+        College.countDocuments(filter),
+        College.find(filter).sort({ collegeCode: 1 }).skip(skip).limit(limit).lean(),
+      ]);
       return res.json({
         items: docs.map((c) => ({
           id: c._id.toString(),
@@ -1537,13 +1744,24 @@ router.get("/hierarchy/children", async (req, res) => {
           createdAt: c.createdAt,
           updatedAt: c.updatedAt,
         })),
+        total,
+        limit,
+        skip,
+        hasMore: skip + docs.length < total,
+        nextSkip: skip + docs.length,
       });
     }
 
     if (tier === "college") {
-      const docs = await Programme.find({ ...activeFilter, collegeId: parentId })
-        .sort({ programmeCode: 1 })
-        .lean();
+      const filter = {
+        ...activeFilter,
+        collegeId: parentId,
+        ...getScopeFilter(req.adminScope, "programmes"),
+      };
+      const [total, docs] = await Promise.all([
+        Programme.countDocuments(filter),
+        Programme.find(filter).sort({ programmeCode: 1 }).skip(skip).limit(limit).lean(),
+      ]);
       return res.json({
         items: docs.map((p) => ({
           id: p._id.toString(),
@@ -1557,20 +1775,30 @@ router.get("/hierarchy/children", async (req, res) => {
           createdAt: p.createdAt,
           updatedAt: p.updatedAt,
         })),
+        total,
+        limit,
+        skip,
+        hasMore: skip + docs.length < total,
+        nextSkip: skip + docs.length,
       });
     }
 
     if (tier === "prog") {
       const query = { ...activeFilter, isActive: true, programmeId: parentId };
       if (academicYear) query.academicYear = academicYear;
-      const docs = await SubjectOffering.find(query)
-        .populate({
-          path: "subjectId",
-          match: activeFilter,
-          select: "subjectCode syllabusYear name",
-        })
-        .sort({ semester: 1 })
-        .lean();
+      const [total, docs] = await Promise.all([
+        SubjectOffering.countDocuments(query),
+        SubjectOffering.find(query)
+          .populate({
+            path: "subjectId",
+            match: activeFilter,
+            select: "subjectCode syllabusYear name",
+          })
+          .sort({ semester: 1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+      ]);
       return res.json({
         items: docs
           .filter((o) => o.subjectId)
@@ -1589,26 +1817,37 @@ router.get("/hierarchy/children", async (req, res) => {
             createdAt: o.createdAt,
             updatedAt: o.updatedAt,
           })),
+        total,
+        limit,
+        skip,
+        hasMore: skip + docs.length < total,
+        nextSkip: skip + docs.length,
       });
     }
 
     if (tier === "subject") {
       const off = await SubjectOffering.findById(parentId).lean();
-      if (!off) return res.json({ items: [] });
-      const docs = await SubjectAllocation.find({
+      if (!off) return res.json({ items: [], total: 0, limit, skip, hasMore: false, nextSkip: 0 });
+      const filter = {
         ...activeFilter,
         programmeId: off.programmeId,
         subjectId: off.subjectId,
         academicYear: off.academicYear,
         semester: off.semester,
-      })
-        .populate({
-          path: "teacherId",
-          match: activeFilter,
-          select: "sapId name email designation phone programmeId createdAt updatedAt",
-        })
-        .sort({ division: 1, type: 1, batch: 1 })
-        .lean();
+      };
+      const [total, docs] = await Promise.all([
+        SubjectAllocation.countDocuments(filter),
+        SubjectAllocation.find(filter)
+          .populate({
+            path: "teacherId",
+            match: activeFilter,
+            select: "sapId name email designation phone programmeId createdAt updatedAt",
+          })
+          .sort({ division: 1, type: 1, batch: 1 })
+          .skip(skip)
+          .limit(limit)
+          .lean(),
+      ]);
       return res.json({
         items: docs
           .filter((a) => a.teacherId)
@@ -1633,6 +1872,11 @@ router.get("/hierarchy/children", async (req, res) => {
             createdAt: a.createdAt,
             updatedAt: a.updatedAt,
           })),
+        total,
+        limit,
+        skip,
+        hasMore: skip + docs.length < total,
+        nextSkip: skip + docs.length,
       });
     }
 

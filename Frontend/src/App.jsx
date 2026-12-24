@@ -3,6 +3,7 @@ import AppShell from "./components/AppShell";
 import AdminGraph from "./pages/AdminGraph";
 import AdminHierarchy from "./pages/AdminHierarchy";
 import AdminPage from "./pages/AdminPage";
+import CalendarPage from "./pages/CalendarPage";
 import FacultyDashboard from "./pages/FacultyDashboard";
 import IcaPage from "./pages/IcaPage";
 import LoginPage from "./pages/LoginPage";
@@ -244,10 +245,15 @@ function App() {
     content = (
       <IcaPage user={user} token={token} onGoAttendance={() => navigate(homePath)} />
     );
+  } else if (
+    effectivePath === "/calendar" &&
+    (user.role === "faculty" || user.role === "student")
+  ) {
+    content = <CalendarPage user={user} token={token} />;
   } else if (user.role === "admin" && effectivePath === "/admin/graph") {
     content = <AdminGraph token={token} onNavigate={navigate} />;
   } else if (user.role === "admin" && effectivePath === "/admin/hierarchy") {
-    content = <AdminHierarchy token={token} onNavigate={navigate} />;
+    content = <AdminHierarchy user={user} token={token} onNavigate={navigate} />;
   } else if (
     user.role === "admin" &&
     (effectivePath === "/admin" || effectivePath === "/admin/program" || effectivePath === "/admin/programs")
@@ -302,6 +308,7 @@ function App() {
       onNavigate={navigate}
       homePath={homePath}
       userRole={user.role}
+      token={token}
     >
       {content}
     </AppShell>

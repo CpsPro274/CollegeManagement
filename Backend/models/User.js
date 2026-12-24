@@ -25,6 +25,21 @@ const userSchema = new mongoose.Schema(
       enum: ["student", "faculty", "admin"],
       required: true,
     },
+    adminType: {
+      type: String,
+      enum: ["super_admin", "org_admin", "institute_admin", "college_admin"],
+      default: null,
+    },
+    organizationId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Organization",
+      default: null,
+    },
+    institutionId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Institution",
+      default: null,
+    },
     name: {
       type: String,
       required: true,
