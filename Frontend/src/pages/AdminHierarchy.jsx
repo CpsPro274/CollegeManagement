@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import TimetableUploadModal from "../components/TimetableUploadModal";
 import "./AdminHierarchy.css";
 
 function TierIcon({ tier }) {
@@ -117,6 +118,7 @@ function formatRelativeTime(iso) {
 }
 
 function AdminHierarchy({ user, token, onNavigate }) {
+  const [showTimetableModal, setShowTimetableModal] = useState(false);
   const [organizations, setOrganizations] = useState([]);
   const [academicYears, setAcademicYears] = useState([]);
   const [childrenByKey, setChildrenByKey] = useState({});
@@ -776,6 +778,9 @@ function AdminHierarchy({ user, token, onNavigate }) {
           </div>
         </div>
         <div className="hg-header-actions">
+          <button type="button" className="hg-btn secondary" onClick={() => setShowTimetableModal(true)}>
+            Timetable CSV
+          </button>
           <button type="button" className="hg-btn secondary" onClick={() => onNavigate?.("/admin/graph")}>
             Relationship Graph
           </button>
@@ -1479,6 +1484,9 @@ function AdminHierarchy({ user, token, onNavigate }) {
           </div>
         );
       })()}
+      {showTimetableModal && (
+        <TimetableUploadModal token={token} onClose={() => setShowTimetableModal(false)} />
+      )}
     </div>
   );
 }

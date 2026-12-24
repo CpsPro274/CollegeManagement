@@ -14,9 +14,11 @@ const {
   StudentEnrollment,
   AttendanceSession,
   Ica,
+  TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
 const { resolveAdminScope } = require("../middleware/adminScope");
+const { emitToUsers } = require("../utils/sseBus");
 
 const router = express.Router();
 
@@ -1883,6 +1885,434 @@ router.get("/hierarchy/children", async (req, res) => {
     return res.status(400).json({ message: `Unknown hierarchy tier: ${tier}` });
   } catch (err) {
     return handleError(res, err, "Failed to load hierarchy children");
+  }
+});
+
+const DAY_NAME_TO_NUM = {
+  "1": 1, mon: 1, monday: 1,
+  "2": 2, tue: 2, tues: 2, tuesday: 2,
+  "3": 3, wed: 3, wednesday: 3,
+  "4": 4, thu: 4, thur: 4, thurs: 4, thursday: 4,
+  "5": 5, fri: 5, friday: 5,
+  "6": 6, sat: 6, saturday: 6,
+};
+const TIME_HHMM_RE = /^([01]\d|2[0-3]):([0-5]\d)$/;
+
+function parseDayOfWeek(val) {
+  if (val === null || val === undefined) return null;
+  const key = String(val).trim().toLowerCase();
+  return DAY_NAME_TO_NUM[key] || null;
+}
+
+function normalizeTimeHHMM(val) {
+  const s = String(val || "").trim();
+  const match = /^(\d{1,2}):(\d{2})$/.exec(s);
+  if (!match) return null;
+  const hh = match[1].padStart(2, "0");
+  const mm = match[2];
+  const formatted = `${hh}:${mm}`;
+  return TIME_HHMM_RE.test(formatted) ? formatted : null;
+}
+
+function slotsOverlap(a, b) {
+  return a.dayOfWeek === b.dayOfWeek && a.startTime < b.endTime && b.startTime < a.endTime;
+}
+
+function batchesConflict(batchA, batchB) {
+  if (!batchA || !batchB) return true;
+  return batchA === batchB;
+}
+
+function isProgrammeInScope(adminScope, programmeIdStr) {
+  if (!adminScope || adminScope.isSuper) return true;
+  return Array.isArray(adminScope.programmeIds) && adminScope.programmeIds.includes(programmeIdStr);
+}
+
+// GET /api/admin/timetable
+router.get("/timetable", async (req, res) => {
+  try {
+    const scopeFilter = getScopeFilter(req.adminScope, "programmes");
+    const filter = { isDeleted: { $ne: true } };
+
+    if (req.query.programmeId && mongoose.Types.ObjectId.isValid(req.query.programmeId)) {
+      if (!isProgrammeInScope(req.adminScope, req.query.programmeId)) {
+        return res.status(403).json({ message: "Programme is outside your admin scope" });
+      }
+      filter.programmeId = req.query.programmeId;
+    } else if (scopeFilter._id) {
+      filter.programmeId = scopeFilter._id;
+    }
+
+    if (req.query.academicYear) filter.academicYear = String(req.query.academicYear).trim();
+    if (req.query.semester) filter.semester = Number(req.query.semester);
+    if (req.query.division) filter.division = String(req.query.division).trim().toUpperCase();
+
+    const slots = await TimetableSlot.find(filter)
+      .populate("programmeId", "programmeCode name")
+      .populate("subjectId", "subjectCode name")
+      .populate("teacherId", "name sapId")
+      .sort({ dayOfWeek: 1, startTime: 1, division: 1 })
+      .lean();
+
+    return res.json({
+      slots: slots.map((s) => ({
+        id: s._id.toString(),
+        programmeId: s.programmeId?._id?.toString() || "",
+        programmeCode: s.programmeId?.programmeCode || "",
+        programmeName: s.programmeId?.name || "",
+        academicYear: s.academicYear,
+        semester: s.semester,
+        division: s.division,
+        batch: s.batch,
+        type: s.type,
+        subjectId: s.subjectId?._id?.toString() || "",
+        subjectCode: s.subjectId?.subjectCode || "",
+        subjectName: s.subjectId?.name || "",
+        teacherId: s.teacherId?._id?.toString() || "",
+        teacherName: s.teacherId?.name || "",
+        teacherSapId: s.teacherId?.sapId || "",
+        dayOfWeek: s.dayOfWeek,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        room: s.room || "",
+      })),
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load timetable");
+  }
+});
+
+// POST /api/admin/timetable/bulk
+router.post("/timetable/bulk", async (req, res) => {
+  try {
+    const { rows, mode = "replace" } = req.body || {};
+    if (!Array.isArray(rows) || rows.length === 0) {
+      return res.status(400).json({ message: "At least one timetable row is required" });
+    }
+    if (rows.length > 500) {
+      return res.status(400).json({ message: "Maximum 500 rows per upload" });
+    }
+
+    const progCodes = Array.from(
+      new Set(rows.map((r) => String(r.programmeCode || "").trim().toUpperCase()).filter(Boolean))
+    );
+    const subjCodes = Array.from(
+      new Set(rows.map((r) => String(r.subjectCode || "").trim().toUpperCase()).filter(Boolean))
+    );
+    const sapIds = Array.from(
+      new Set(rows.map((r) => String(r.teacherSapId || "").trim()).filter(Boolean))
+    );
+
+    const [programmes, subjects, teachers] = await Promise.all([
+      Programme.find({ programmeCode: { $in: progCodes }, isDeleted: { $ne: true } })
+        .select("_id programmeCode")
+        .lean(),
+      Subject.find({ subjectCode: { $in: subjCodes }, isDeleted: { $ne: true } })
+        .select("_id subjectCode")
+        .lean(),
+      User.find({ sapId: { $in: sapIds }, role: "faculty", isDeleted: { $ne: true } })
+        .select("_id sapId name")
+        .lean(),
+    ]);
+
+    const progByCode = new Map(programmes.map((p) => [p.programmeCode.toUpperCase(), p]));
+    const subjByCode = new Map(subjects.map((s) => [s.subjectCode.toUpperCase(), s]));
+    const teacherBySap = new Map(teachers.map((t) => [String(t.sapId), t]));
+
+    const progIds = programmes.map((p) => p._id);
+    const allocations = await SubjectAllocation.find({
+      programmeId: { $in: progIds },
+      isDeleted: { $ne: true },
+    }).lean();
+
+    const allocMap = new Map();
+    for (const al of allocations) {
+      const key = [
+        al.teacherId.toString(),
+        al.subjectId.toString(),
+        al.programmeId.toString(),
+        al.semester,
+        al.division,
+        al.batch || "",
+        al.type,
+        al.academicYear,
+      ].join("|");
+      allocMap.set(key, al);
+    }
+
+    const rowErrors = [];
+    const prepared = [];
+
+    for (let i = 0; i < rows.length; i += 1) {
+      const r = rows[i] || {};
+      const rowNum = i + 2; // 1-based CSV row including header
+      const pCode = String(r.programmeCode || "").trim().toUpperCase();
+      const academicYear = String(r.academicYear || "").trim();
+      const semester = Number(r.semester);
+      const division = String(r.division || "").trim().toUpperCase();
+      const rawType = String(r.type || "").trim();
+      const type = rawType.toLowerCase() === "lab" ? "Lab" : rawType.toLowerCase() === "theory" ? "Theory" : "";
+      const batch = type === "Theory" ? null : String(r.batch || "").trim().toUpperCase() || null;
+      const sCode = String(r.subjectCode || "").trim().toUpperCase();
+      const tSap = String(r.teacherSapId || "").trim();
+      const dayOfWeek = parseDayOfWeek(r.dayOfWeek);
+      const startTime = normalizeTimeHHMM(r.startTime);
+      const endTime = normalizeTimeHHMM(r.endTime);
+      const room = r.room ? String(r.room).trim() : null;
+
+      const prog = progByCode.get(pCode);
+      const subj = subjByCode.get(sCode);
+      const teacher = teacherBySap.get(tSap);
+
+      if (!prog) {
+        rowErrors.push(`Row ${rowNum}: Unknown programmeCode "${pCode}".`);
+        continue;
+      }
+      if (!isProgrammeInScope(req.adminScope, prog._id.toString())) {
+        rowErrors.push(`Row ${rowNum}: Programme "${pCode}" is outside your admin scope.`);
+        continue;
+      }
+      if (!academicYear || !Number.isInteger(semester) || semester < 1 || semester > 8 || !division) {
+        rowErrors.push(`Row ${rowNum}: Invalid academicYear, semester, or division.`);
+        continue;
+      }
+      if (!type) {
+        rowErrors.push(`Row ${rowNum}: type must be "Theory" or "Lab".`);
+        continue;
+      }
+      if (type === "Lab" && !batch) {
+        rowErrors.push(`Row ${rowNum}: batch is required for Lab classes.`);
+        continue;
+      }
+      if (type === "Theory" && r.batch && String(r.batch).trim()) {
+        rowErrors.push(`Row ${rowNum}: batch must be blank for Theory classes.`);
+        continue;
+      }
+      if (!subj) {
+        rowErrors.push(`Row ${rowNum}: Unknown subjectCode "${sCode}".`);
+        continue;
+      }
+      if (!teacher) {
+        rowErrors.push(`Row ${rowNum}: Unknown faculty teacherSapId "${tSap}".`);
+        continue;
+      }
+      if (!dayOfWeek) {
+        rowErrors.push(`Row ${rowNum}: Invalid dayOfWeek "${r.dayOfWeek}".`);
+        continue;
+      }
+      if (!startTime || !endTime || endTime <= startTime) {
+        rowErrors.push(`Row ${rowNum}: Invalid startTime/endTime (${r.startTime} - ${r.endTime}).`);
+        continue;
+      }
+
+      const allocKey = [
+        teacher._id.toString(),
+        subj._id.toString(),
+        prog._id.toString(),
+        semester,
+        division,
+        batch || "",
+        type,
+        academicYear,
+      ].join("|");
+      const alloc = allocMap.get(allocKey);
+      if (!alloc) {
+        rowErrors.push(
+          `Row ${rowNum}: No matching SubjectAllocation for ${tSap} / ${sCode} / ${pCode} Sem ${semester} Div ${division}${batch ? ` Batch ${batch}` : ""} (${type}).`
+        );
+        continue;
+      }
+
+      prepared.push({
+        rowNum,
+        programmeId: prog._id,
+        programmeCode: pCode,
+        academicYear,
+        semester,
+        division,
+        batch,
+        type,
+        subjectId: subj._id,
+        teacherId: teacher._id,
+        allocationId: alloc._id,
+        dayOfWeek,
+        startTime,
+        endTime,
+        room,
+      });
+    }
+
+    if (rowErrors.length > 0) {
+      return res.status(400).json({
+        message: rowErrors[0],
+        errors: rowErrors.slice(0, 20),
+      });
+    }
+
+    // Intra-CSV conflict checks
+    for (let i = 0; i < prepared.length; i += 1) {
+      for (let j = i + 1; j < prepared.length; j += 1) {
+        const a = prepared[i];
+        const b = prepared[j];
+        if (!slotsOverlap(a, b)) continue;
+
+        if (a.teacherId.toString() === b.teacherId.toString()) {
+          rowErrors.push(`Rows ${a.rowNum} & ${b.rowNum}: Teacher double-booked on day ${a.dayOfWeek}.`);
+        } else if (a.room && b.room && a.room.toLowerCase() === b.room.toLowerCase()) {
+          rowErrors.push(`Rows ${a.rowNum} & ${b.rowNum}: Room "${a.room}" double-booked on day ${a.dayOfWeek}.`);
+        } else if (
+          a.programmeId.toString() === b.programmeId.toString() &&
+          a.academicYear === b.academicYear &&
+          a.semester === b.semester &&
+          a.division === b.division &&
+          batchesConflict(a.batch, b.batch)
+        ) {
+          rowErrors.push(
+            `Rows ${a.rowNum} & ${b.rowNum}: Cohort ${a.programmeCode} Div ${a.division} has overlapping classes.`
+          );
+        }
+      }
+    }
+
+    if (rowErrors.length > 0) {
+      return res.status(409).json({
+        message: rowErrors[0],
+        errors: rowErrors.slice(0, 20),
+      });
+    }
+
+    // Build cohort keys being replaced when mode === "replace"
+    const cohortKeys = new Set(
+      prepared.map((p) => `${p.programmeId}|${p.academicYear}|${p.semester}|${p.division}`)
+    );
+
+    const existingSlots = await TimetableSlot.find({
+      isDeleted: { $ne: true },
+      dayOfWeek: { $in: Array.from(new Set(prepared.map((p) => p.dayOfWeek))) },
+    }).lean();
+
+    for (const incoming of prepared) {
+      for (const ex of existingSlots) {
+        const exCohortKey = `${ex.programmeId}|${ex.academicYear}|${ex.semester}|${ex.division}`;
+        if (mode === "replace" && cohortKeys.has(exCohortKey)) continue;
+        if (!slotsOverlap(incoming, ex)) continue;
+
+        if (incoming.teacherId.toString() === ex.teacherId.toString()) {
+          rowErrors.push(
+            `Row ${incoming.rowNum}: Teacher conflicts with an existing class (${ex.startTime}-${ex.endTime}).`
+          );
+        } else if (
+          incoming.room &&
+          ex.room &&
+          incoming.room.toLowerCase() === ex.room.toLowerCase()
+        ) {
+          rowErrors.push(
+            `Row ${incoming.rowNum}: Room "${incoming.room}" conflicts with an existing class.`
+          );
+        } else if (
+          incoming.programmeId.toString() === ex.programmeId.toString() &&
+          incoming.academicYear === ex.academicYear &&
+          incoming.semester === ex.semester &&
+          incoming.division === ex.division &&
+          batchesConflict(incoming.batch, ex.batch)
+        ) {
+          rowErrors.push(
+            `Row ${incoming.rowNum}: Cohort ${incoming.programmeCode} Div ${incoming.division} conflicts with an existing class.`
+          );
+        }
+      }
+    }
+
+    if (rowErrors.length > 0) {
+      return res.status(409).json({
+        message: rowErrors[0],
+        errors: rowErrors.slice(0, 20),
+      });
+    }
+
+    let replacedCount = 0;
+    if (mode === "replace") {
+      const replaceOr = Array.from(cohortKeys).map((k) => {
+        const [programmeId, academicYear, semester, division] = k.split("|");
+        return { programmeId, academicYear, semester: Number(semester), division };
+      });
+      if (replaceOr.length > 0) {
+        const delRes = await TimetableSlot.updateMany(
+          { isDeleted: { $ne: true }, $or: replaceOr },
+          { $set: { isDeleted: true, deletedAt: new Date() } }
+        );
+        replacedCount = delRes.modifiedCount || 0;
+      }
+    }
+
+    const docsToInsert = prepared.map(({ rowNum: _rn, programmeCode: _pc, ...doc }) => doc);
+    const created = await TimetableSlot.insertMany(docsToInsert);
+
+    // Notify teachers and enrolled students in real time via SSE
+    const teacherIds = prepared.map((p) => p.teacherId.toString());
+    const studentRecs = await StudentAcademicRecord.find({
+      $or: Array.from(cohortKeys).map((k) => {
+        const [programmeId, academicYear, semester, division] = k.split("|");
+        return { programmeId, academicYear, semester: Number(semester), division };
+      }),
+      status: "ACTIVE",
+      isDeleted: { $ne: true },
+    })
+      .select("studentId")
+      .lean();
+    const studentIds = studentRecs.map((s) => s.studentId.toString());
+    emitToUsers([...teacherIds, ...studentIds], "calendar_update", { action: "timetable_updated" });
+
+    return res.status(201).json({
+      insertedCount: created.length,
+      replacedCount,
+      message: `Uploaded ${created.length} timetable slot(s)${replacedCount ? ` (replaced ${replacedCount})` : ""}.`,
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to upload timetable");
+  }
+});
+
+// DELETE /api/admin/timetable/:id
+router.delete("/timetable/:id", async (req, res) => {
+  try {
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+      return res.status(400).json({ message: "Invalid timetable slot id" });
+    }
+    const slot = await TimetableSlot.findOne({
+      _id: req.params.id,
+      isDeleted: { $ne: true },
+    });
+    if (!slot) {
+      return res.status(404).json({ message: "Timetable slot not found" });
+    }
+    if (!isProgrammeInScope(req.adminScope, slot.programmeId.toString())) {
+      return res.status(403).json({ message: "Slot is outside your admin scope" });
+    }
+
+    slot.isDeleted = true;
+    slot.deletedAt = new Date();
+    await slot.save();
+
+    const studentRecs = await StudentAcademicRecord.find({
+      programmeId: slot.programmeId,
+      academicYear: slot.academicYear,
+      semester: slot.semester,
+      division: slot.division,
+      status: "ACTIVE",
+      isDeleted: { $ne: true },
+    })
+      .select("studentId")
+      .lean();
+    emitToUsers(
+      [slot.teacherId.toString(), ...studentRecs.map((s) => s.studentId.toString())],
+      "calendar_update",
+      { action: "timetable_deleted" }
+    );
+
+    return res.json({ message: "Timetable slot deleted" });
+  } catch (err) {
+    return handleError(res, err, "Failed to delete timetable slot");
   }
 });
 

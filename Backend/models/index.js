@@ -15,4 +15,5 @@ module.exports = {
   Notification: require("./Notification"),
   Question: require("./Question"),
   QuizAttempt: require("./QuizAttempt"),
+  TimetableSlot: require("./TimetableSlot"),
 };

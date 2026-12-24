@@ -17,13 +17,13 @@ import "./CalendarPage.css";
 const EXAM_TYPES = ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz", "Other"];
 
 const EXAM_TYPE_COLORS = {
-  Test1: { bg: "#eff6ff", border: "#93c5fd", text: "#1d4ed8", dot: "#2563eb" },
-  Test1_Retest: { bg: "#fffbeb", border: "#fcd34d", text: "#b45309", dot: "#d97706" },
-  Test2: { bg: "#f5f3ff", border: "#c4b5fd", text: "#6d28d9", dot: "#7c3aed" },
-  Assignment1: { bg: "#ecfdf5", border: "#6ee7b7", text: "#047857", dot: "#059669" },
-  Lab: { bg: "#ecfeff", border: "#67e8f9", text: "#0e7490", dot: "#0891b2" },
-  Quiz: { bg: "#fff1f2", border: "#fda4af", text: "#be123c", dot: "#e11d48" },
-  Other: { bg: "#f8fafc", border: "#cbd5e1", text: "#334155", dot: "#64748b" },
+  Test1: { bg: "#ebf8ff", border: "#6bc0ff", text: "#0057d2", dot: "#0057d2" },
+  Test1_Retest: { bg: "#fff8e6", border: "#f5cf6b", text: "#8c5a00", dot: "#e9730c" },
+  Test2: { bg: "#f7f4ff", border: "#c4b5fd", text: "#4338ca", dot: "#4f46e5" },
+  Assignment1: { bg: "#f1fbf4", border: "#a7e0b8", text: "#107e3e", dot: "#10b981" },
+  Lab: { bg: "#ebf8ff", border: "#6bc0ff", text: "#0040b0", dot: "#0057d2" },
+  Quiz: { bg: "#fff2f2", border: "#f5b3b3", text: "#bb0000", dot: "#bb0000" },
+  Other: { bg: "#f5f6f7", border: "#d5dbe0", text: "#354a5f", dot: "#475e75" },
 };
 
 function pad2(n) {
@@ -64,20 +64,28 @@ function createInitialForm() {
   };
 }
 
-function CalendarPage({ user, token }) {
+const CLASS_TYPE_COLORS = {
+  Theory: { bg: "#f5f6f7", border: "#d5dbe0", text: "#223548", dot: "#475e75" },
+  Lab: { bg: "#eaecee", border: "#cbd5e1", text: "#223548", dot: "#354a5f" },
+};
+
+function CalendarPage({ user, token, onOpenAttendance }) {
   const isFaculty = user?.role === "faculty";
   const calendarRef = useRef(null);
 
   const [tests, setTests] = useState([]);
+  const [timetableSlots, setTimetableSlots] = useState([]);
   const [allocations, setAllocations] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [toast, setToast] = useState("");
 
+  const [eventCategoryFilter, setEventCategoryFilter] = useState("ALL"); // ALL | CLASSES | TESTS
   const [subjectFilter, setSubjectFilter] = useState("ALL");
   const [examTypeFilter, setExamTypeFilter] = useState("ALL");
 
   const [selectedTest, setSelectedTest] = useState(null);
+  const [selectedClass, setSelectedClass] = useState(null);
   const [modalMode, setModalMode] = useState(null); // null | "create" | "edit"
   const [saving, setSaving] = useState(false);
   const [publishing, setPublishing] = useState(false);
@@ -91,12 +99,19 @@ function CalendarPage({ user, token }) {
 
   const fetchCalendarData = useCallback(async () => {
     const endpoint = isFaculty ? "/api/faculty/scheduled-tests" : "/api/student/scheduled-tests";
+    const ttEndpoint = isFaculty ? "/api/faculty/timetable" : "/api/student/timetable";
     const reqs = [
       fetch(endpoint, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => {
         const d = await r.json().catch(() => ({}));
         if (!r.ok) throw new Error(d.message || `Failed to load scheduled tests (${r.status})`);
         return d;
       }),
+      fetch(ttEndpoint, { headers: { Authorization: `Bearer ${token}` } })
+        .then(async (r) => {
+          const d = await r.json().catch(() => ({}));
+          return r.ok ? d : { slots: [] };
+        })
+        .catch(() => ({ slots: [] })),
     ];
     if (isFaculty) {
       reqs.push(
@@ -110,7 +125,7 @@ function CalendarPage({ user, token }) {
       );
     }
 
-    const [testsData, allocData] = await Promise.all(reqs);
+    const [testsData, ttData, allocData] = await Promise.all(reqs);
     const flatAllocations = allocData
       ? (allocData.programmes || []).flatMap((p) =>
           (p.allocations || []).map((a) => ({
@@ -124,15 +139,20 @@ function CalendarPage({ user, token }) {
         )
       : null;
 
-    return { tests: testsData.tests || [], flatAllocations };
+    return {
+      tests: testsData.tests || [],
+      slots: ttData?.slots || [],
+      flatAllocations,
+    };
   }, [isFaculty, token]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError("");
     try {
-      const { tests: loadedTests, flatAllocations } = await fetchCalendarData();
+      const { tests: loadedTests, slots: loadedSlots, flatAllocations } = await fetchCalendarData();
       setTests(loadedTests);
+      setTimetableSlots(loadedSlots);
       if (flatAllocations) {
         setAllocations(flatAllocations);
       }
@@ -146,9 +166,10 @@ function CalendarPage({ user, token }) {
   useEffect(() => {
     let active = true;
     fetchCalendarData()
-      .then(({ tests: loadedTests, flatAllocations }) => {
+      .then(({ tests: loadedTests, slots: loadedSlots, flatAllocations }) => {
         if (!active) return;
         setTests(loadedTests);
+        setTimetableSlots(loadedSlots);
         if (flatAllocations) setAllocations(flatAllocations);
         setError("");
       })
@@ -175,9 +196,11 @@ function CalendarPage({ user, token }) {
     const unsubscribe = subscribeToEvents(token, {
       calendar_update: async () => {
         try {
-          const { tests: loadedTests, flatAllocations } = await fetchCalendarData();
+          const { tests: loadedTests, slots: loadedSlots, flatAllocations } =
+            await fetchCalendarData();
           if (!active) return;
           setTests(loadedTests);
+          setTimetableSlots(loadedSlots);
           if (flatAllocations) setAllocations(flatAllocations);
           setSelectedTest((prev) => {
             if (!prev) return null;
@@ -240,32 +263,67 @@ function CalendarPage({ user, token }) {
         map.set(t.subjectCode, `${t.subjectCode} · ${t.subjectName || ""}`);
       }
     }
+    for (const s of timetableSlots) {
+      if (s.subjectCode && !map.has(s.subjectCode)) {
+        map.set(s.subjectCode, `${s.subjectCode} · ${s.subjectName || ""}`);
+      }
+    }
     return Array.from(map.entries()).map(([code, label]) => ({ code, label }));
-  }, [tests]);
+  }, [tests, timetableSlots]);
 
   const filteredTests = useMemo(() => {
+    if (eventCategoryFilter === "CLASSES") return [];
     return tests.filter((t) => {
       if (subjectFilter !== "ALL" && t.subjectCode !== subjectFilter) return false;
       if (examTypeFilter !== "ALL" && (t.examType || "Other") !== examTypeFilter) return false;
       return true;
     });
-  }, [tests, subjectFilter, examTypeFilter]);
+  }, [tests, subjectFilter, examTypeFilter, eventCategoryFilter]);
+
+  const filteredTimetableSlots = useMemo(() => {
+    if (eventCategoryFilter === "TESTS") return [];
+    return timetableSlots.filter((s) => {
+      if (subjectFilter !== "ALL" && s.subjectCode !== subjectFilter) return false;
+      return true;
+    });
+  }, [timetableSlots, subjectFilter, eventCategoryFilter]);
 
   const calendarEvents = useMemo(() => {
-    return filteredTests.map((t) => {
+    const testEvents = filteredTests.map((t) => {
       const palette = EXAM_TYPE_COLORS[t.examType] || EXAM_TYPE_COLORS.Other;
       return {
         id: String(t.id),
         title: `${t.subjectCode} · ${t.title}`,
         start: t.startTime,
         end: t.endTime,
-        backgroundColor: palette.bg,
-        borderColor: palette.border,
+        classNames: ["cal-ev", "cal-ev-test"],
+        backgroundColor: "transparent",
+        borderColor: "transparent",
         textColor: palette.text,
         extendedProps: { test: t, palette },
       };
     });
-  }, [filteredTests]);
+
+    const classEvents = filteredTimetableSlots.map((slot) => {
+      const palette = CLASS_TYPE_COLORS[slot.type] || CLASS_TYPE_COLORS.Theory;
+      return {
+        id: `tt-${slot.id}`,
+        title: `${slot.subjectCode} · ${slot.type}`,
+        daysOfWeek: [slot.dayOfWeek],
+        startTime: slot.startTime,
+        endTime: slot.endTime,
+        editable: false,
+        durationEditable: false,
+        classNames: ["cal-ev", "cal-ev-class", slot.type === "Lab" ? "cal-ev-lab" : "cal-ev-theory"],
+        backgroundColor: "transparent",
+        borderColor: "transparent",
+        textColor: palette.text,
+        extendedProps: { timetableSlot: slot, palette },
+      };
+    });
+
+    return [...classEvents, ...testEvents];
+  }, [filteredTests, filteredTimetableSlots]);
 
   const upcomingTests = useMemo(() => {
     const startOfToday = new Date();
@@ -514,7 +572,86 @@ function CalendarPage({ user, token }) {
 
   function renderEventContent(eventInfo) {
     const test = eventInfo.event.extendedProps?.test;
+    const slot = eventInfo.event.extendedProps?.timetableSlot;
     const palette = eventInfo.event.extendedProps?.palette || EXAM_TYPE_COLORS.Other;
+    const isListView = eventInfo.view?.type?.startsWith("list");
+
+    if (isListView) {
+      if (slot) {
+        const cohort = slot.batch ? `Div ${slot.division} (${slot.batch})` : `Div ${slot.division}`;
+        return (
+          <div className="fc-list-custom-row">
+            <div className="fc-list-custom-main">
+              <strong>{slot.subjectCode}</strong>
+              <span>{slot.subjectName}</span>
+              <span className="fc-list-custom-meta">
+                {cohort}
+                {slot.room ? ` · ${slot.room}` : ""}
+              </span>
+            </div>
+            <span className="fc-list-custom-badge class-badge">{slot.type}</span>
+          </div>
+        );
+      }
+      return (
+        <div className="fc-list-custom-row">
+          <div className="fc-list-custom-main">
+            <strong>{test?.subjectCode}</strong>
+            <span>{test?.title}</span>
+            <span className="fc-list-custom-meta">
+              Div {test?.division}
+              {test?.batch ? ` (${test.batch})` : ""}
+              {test?.room ? ` · ${test.room}` : ""}
+            </span>
+          </div>
+          <span
+            className="fc-list-custom-badge"
+            style={{
+              backgroundColor: palette.bg,
+              color: palette.text,
+              borderColor: palette.border,
+            }}
+          >
+            {test?.examType || "Test"}
+          </span>
+        </div>
+      );
+    }
+
+    if (slot) {
+      const cohort = slot.batch ? `Div ${slot.division} (${slot.batch})` : `Div ${slot.division}`;
+      const tooltip = [
+        `${slot.startTime}–${slot.endTime}`,
+        slot.subjectCode,
+        slot.type,
+        cohort,
+        slot.room ? `(${slot.room})` : "",
+      ]
+        .filter(Boolean)
+        .join(" · ");
+      return (
+        <div
+          className="fc-custom-event fc-custom-class"
+          title={tooltip}
+          style={{
+            borderColor: palette.border,
+            backgroundColor: palette.bg,
+            color: palette.text,
+          }}
+        >
+          <div className="fc-custom-top">
+            {eventInfo.timeText && <span className="fc-custom-time">{eventInfo.timeText}</span>}
+            <strong className="fc-custom-code">{slot.subjectCode}</strong>
+            <span className="fc-custom-kind">{slot.type}</span>
+          </div>
+          <div className="fc-custom-title">
+            {cohort}
+            {slot.room ? ` · ${slot.room}` : ""}
+          </div>
+        </div>
+      );
+    }
+
     const tooltip = [
       eventInfo.timeText,
       test?.subjectCode,
@@ -526,9 +663,13 @@ function CalendarPage({ user, token }) {
 
     return (
       <div
-        className="fc-custom-event"
+        className="fc-custom-event fc-custom-test"
         title={tooltip}
-        style={{ borderLeftColor: palette.dot }}
+        style={{
+          borderColor: palette.border,
+          backgroundColor: palette.bg,
+          color: palette.text,
+        }}
       >
         <div className="fc-custom-top">
           {eventInfo.timeText && <span className="fc-custom-time">{eventInfo.timeText}</span>}
@@ -551,6 +692,17 @@ function CalendarPage({ user, token }) {
           </p>
         </div>
         <div className="cal-header-actions">
+          <select
+            className="cal-filter-select"
+            aria-label="Filter calendar items"
+            value={eventCategoryFilter}
+            onChange={(e) => setEventCategoryFilter(e.target.value)}
+          >
+            <option value="ALL">All (Classes &amp; Tests)</option>
+            <option value="CLASSES">Classes Only</option>
+            <option value="TESTS">Tests &amp; Quizzes Only</option>
+          </select>
+
           <select
             className="cal-filter-select"
             aria-label="Filter by subject"
@@ -651,6 +803,23 @@ function CalendarPage({ user, token }) {
             eventDurationEditable={isFaculty}
             events={calendarEvents}
             eventContent={renderEventContent}
+            eventDidMount={(arg) => {
+              const el = arg.el;
+              el.style.setProperty("--fc-event-color", "transparent", "important");
+              el.style.setProperty("--fc-monarch-event", "transparent", "important");
+              el.style.setProperty("background", "transparent", "important");
+              el.style.setProperty("border", "0", "important");
+              el.style.setProperty("padding", "0", "important");
+              el.style.setProperty("box-shadow", "none", "important");
+              el.classList.remove("fc-monarch-2rx", "fc-monarch-KUX");
+              el.querySelectorAll(".fc-monarch-2rx, .fc-monarch-KUX").forEach((node) => {
+                node.classList.remove("fc-monarch-2rx", "fc-monarch-KUX");
+                node.style.setProperty("padding", "0", "important");
+                node.style.setProperty("background", "transparent", "important");
+                node.style.setProperty("border", "0", "important");
+                node.style.setProperty("box-shadow", "none", "important");
+              });
+            }}
             dateClick={(arg) => {
               if (isFaculty) openCreateModal(arg.date);
             }}
@@ -658,9 +827,20 @@ function CalendarPage({ user, token }) {
               if (isFaculty) openCreateModal(arg.start, arg.end);
             }}
             eventClick={(arg) => {
+              const slot = arg.event.extendedProps?.timetableSlot;
+              if (slot) {
+                setModalMode(null);
+                setSelectedTest(null);
+                setSelectedClass({
+                  slot,
+                  date: arg.event.start ? toDateInput(arg.event.start) : toDateInput(new Date()),
+                });
+                return;
+              }
               const test = arg.event.extendedProps?.test;
               if (test) {
                 setModalMode(null);
+                setSelectedClass(null);
                 setSelectedTest(test);
               }
             }}
@@ -719,6 +899,100 @@ function CalendarPage({ user, token }) {
       </div>
 
       {/* Test Details Modal */}
+      {/* Scheduled Class Detail Modal */}
+      {selectedClass && (
+        <div className="cal-modal-backdrop" onClick={() => setSelectedClass(null)}>
+          <div
+            className="cal-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Scheduled class details"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="cal-modal-head">
+              <div>
+                <span
+                  className="cal-type-pill"
+                  style={{
+                    background: (CLASS_TYPE_COLORS[selectedClass.slot.type] || CLASS_TYPE_COLORS.Theory).bg,
+                    color: (CLASS_TYPE_COLORS[selectedClass.slot.type] || CLASS_TYPE_COLORS.Theory).text,
+                    borderColor: (CLASS_TYPE_COLORS[selectedClass.slot.type] || CLASS_TYPE_COLORS.Theory).border,
+                  }}
+                >
+                  {selectedClass.slot.type} Class
+                </span>
+                <h2>
+                  {selectedClass.slot.subjectCode} · {selectedClass.slot.subjectName}
+                </h2>
+              </div>
+              <button
+                type="button"
+                className="cal-modal-close"
+                aria-label="Close"
+                onClick={() => setSelectedClass(null)}
+              >
+                ×
+              </button>
+            </div>
+            <div className="cal-detail-grid">
+              <div>
+                <small>Date</small>
+                <strong>{selectedClass.date}</strong>
+              </div>
+              <div>
+                <small>Time</small>
+                <strong>
+                  {selectedClass.slot.startTime} – {selectedClass.slot.endTime}
+                </strong>
+              </div>
+              <div>
+                <small>Cohort</small>
+                <strong>
+                  {selectedClass.slot.programmeCode ? `${selectedClass.slot.programmeCode} · ` : ""}
+                  Sem {selectedClass.slot.semester} · Div {selectedClass.slot.division}
+                  {selectedClass.slot.batch ? ` (Batch ${selectedClass.slot.batch})` : ""}
+                </strong>
+              </div>
+              <div>
+                <small>Room</small>
+                <strong>{selectedClass.slot.room || "TBA"}</strong>
+              </div>
+              {selectedClass.slot.teacherName && (
+                <div>
+                  <small>Faculty</small>
+                  <strong>{selectedClass.slot.teacherName}</strong>
+                </div>
+              )}
+            </div>
+            <div className="cal-modal-actions">
+              <button type="button" className="cal-btn" onClick={() => setSelectedClass(null)}>
+                Close
+              </button>
+              {isFaculty && onOpenAttendance && (
+                <button
+                  type="button"
+                  className="cal-btn primary"
+                  onClick={() => {
+                    const { slot, date } = selectedClass;
+                    setSelectedClass(null);
+                    onOpenAttendance({
+                      programmeId: slot.programmeId,
+                      allocationId: slot.allocationId,
+                      date,
+                      startTime: slot.startTime,
+                      endTime: slot.endTime,
+                      type: slot.type,
+                    });
+                  }}
+                >
+                  Mark Attendance →
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
       {selectedTest && !modalMode && (
         <div className="cal-modal-backdrop" onClick={() => setSelectedTest(null)}>
           <div

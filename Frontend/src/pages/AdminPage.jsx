@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import TimetableUploadModal from "../components/TimetableUploadModal";
 import "./AdminPage.css";
 
 const TABS = [
@@ -442,6 +443,7 @@ function getProgrammeHierarchy(item, lookups) {
 }
 
 function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
+  const [showTimetableModal, setShowTimetableModal] = useState(false);
   const [activeTab, setActiveTab] = useState(() => {
     if (programmesOnly) return "programmes";
     const prefillTab = sessionStorage.getItem("admin_prefill_tab");
@@ -1099,6 +1101,13 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+          <button
+            type="button"
+            className="admin-action-btn secondary"
+            onClick={() => setShowTimetableModal(true)}
+          >
+            Timetable CSV
+          </button>
           {programmesOnly && <><select className="programs-filter" value={programLevel} onChange={(e) => setProgramLevel(e.target.value)}><option value="All levels">Program Level</option>{["Undergraduate", "Postgraduate", "Diploma"].map((value) => <option key={value}>{value}</option>)}</select><select className="programs-filter" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value)}><option value="All modes">Delivery Mode</option>{["On Campus", "Online", "Hybrid"].map((value) => <option key={value}>{value}</option>)}</select><div className="programs-more-wrap"><button type="button" className="programs-filter" onClick={() => setMoreFiltersOpen((open) => !open)}>More filters⌄</button>{moreFiltersOpen && <div className="programs-filter-popover"><label>Include inactive programs<select value={includeDeleted ? "yes" : "no"} onChange={(e) => setIncludeDeleted(e.target.value === "yes")}><option value="no">Active programs</option><option value="yes">Include inactive</option></select></label><button type="button" onClick={() => { setProgramLevel("All levels"); setDeliveryMode("All modes"); setOrganizationFilter(""); setIncludeDeleted(false); }}>Reset filters</button></div>}</div></>}
           <label className="admin-toggle">
             <input
@@ -1621,6 +1630,9 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             </div>
           </form>
         </div>
+      )}
+      {showTimetableModal && (
+        <TimetableUploadModal token={token} onClose={() => setShowTimetableModal(false)} />
       )}
     </div>
   );

@@ -87,6 +87,11 @@
 
 .cal-fc-wrap {
   padding: 12px 14px;
+  --fc-event-bg-color: transparent;
+  --fc-event-border-color: transparent;
+  --fc-event-color: transparent;
+  --fc-monarch-event: transparent;
+  --fc-monarch-ring-color: transparent;
 }
 
 .cal-fc-wrap .fc {
@@ -95,6 +100,10 @@
   --fc-neutral-bg-color: var(--surface-subtle, #f8fafc);
   --fc-today-bg-color: rgba(37, 99, 235, 0.06);
   --fc-now-indicator-color: #ef4444;
+  --fc-event-bg-color: transparent;
+  --fc-event-border-color: transparent;
+  --fc-event-color: transparent;
+  --fc-monarch-event: transparent;
   font-family: inherit;
 }
 
@@ -157,23 +166,208 @@
   font-weight: 700;
 }
 
-.cal-fc-wrap .fc .fc-event {
+.cal-fc-wrap .cal-ev,
+.cal-fc-wrap .cal-ev :not(.fc-custom-event):not(.fc-custom-event *),
+.cal-fc-wrap .fc .fc-daygrid-event-harness > *,
+.cal-fc-wrap .fc .fc-event,
+.cal-fc-wrap .fc a.fc-event,
+.cal-fc-wrap .fc .fc-daygrid-event,
+.cal-fc-wrap .fc .fc-timegrid-event,
+.cal-fc-wrap .fc .fc-event :not(.fc-custom-event):not(.fc-custom-event *) {
+  --fc-event-color: transparent !important;
+  --fc-event-bg-color: transparent !important;
+  --fc-event-border-color: transparent !important;
+  --fc-monarch-event: transparent !important;
+  --fc-monarch-ring-color: transparent !important;
   border-radius: 6px;
-  padding: 0;
+  padding: 0 !important;
   font-size: 11.5px;
   cursor: pointer;
   overflow: hidden;
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  border: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  outline: none !important;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+}
+
+.cal-fc-wrap .fc-monarch-2rx {
+  padding-block: 0 !important;
+}
+
+.cal-fc-wrap .fc-monarch-KUX {
+  padding: 0 !important;
+}
+
+.cal-fc-wrap .cal-ev > *,
+.cal-fc-wrap .fc .fc-event > * {
+  margin: 0 !important;
+  width: 100% !important;
+}
+
+.cal-fc-wrap .fc .fc-event:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 3px 8px rgba(15, 23, 42, 0.14) !important;
+}
+
+.cal-fc-wrap .fc .fc-event-main {
+  width: 100%;
+  display: block;
+  color: inherit;
+  padding: 0 !important;
 }
 
 .fc-custom-event {
+  width: 100%;
   display: flex;
   flex-direction: column;
   gap: 1px;
-  padding: 3px 6px;
-  border-left: 3px solid transparent;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid rgba(15, 23, 42, 0.12);
   overflow: hidden;
   line-height: 1.25;
+}
+
+.fc-custom-class {
+  padding: 4px 8px;
+}
+
+.fc-custom-kind {
+  margin-left: auto;
+  font-size: 9.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+  opacity: 0.78;
+}
+
+/* Agenda / List View (DESIGN.md SAP flat bands & crisp ink hierarchy) */
+.cal-fc-wrap .fc .fc-list {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--border, #d5dbe0);
+}
+
+.cal-fc-wrap .fc .fc-list-day-cushion {
+  background: var(--bg-chrome, #f5f6f7);
+  padding: 9px 14px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text-primary, #223548);
+}
+
+.cal-fc-wrap .fc .fc-list-event {
+  cursor: pointer;
+  background: var(--bg-card, #ffffff);
+  transition: background-color 0.14s ease;
+}
+
+.cal-fc-wrap .fc .fc-list-event:hover td {
+  background: var(--bg-subtle, #eaecee);
+}
+
+.cal-fc-wrap .fc .fc-list-event td {
+  padding: 10px 14px;
+  border-color: var(--border, #d5dbe0);
+  vertical-align: middle;
+}
+
+.cal-fc-wrap .fc .fc-list-event-time {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-muted, #475e75);
+  white-space: nowrap;
+  width: 145px;
+}
+
+.cal-fc-wrap .fc .fc-list-event-graphic {
+  width: 24px;
+  padding-left: 4px !important;
+  padding-right: 4px !important;
+}
+
+.cal-fc-wrap .fc .fc-list-event-dot {
+  border-color: #475e75;
+}
+
+.fc-list-custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+}
+
+.fc-list-custom-main {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 13.5px;
+  color: var(--text-primary, #223548);
+}
+
+.fc-list-custom-main strong {
+  font-weight: 700;
+  color: var(--text-primary, #223548);
+}
+
+.fc-list-custom-meta {
+  font-size: 12px;
+  color: var(--text-muted, #475e75);
+}
+
+.fc-list-custom-badge {
+  flex: 0 0 auto;
+  padding: 3px 9px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #d5dbe0);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.fc-list-custom-badge.class-badge {
+  background: var(--bg-subtle, #eaecee);
+  border-color: var(--border, #d5dbe0);
+  color: var(--text-primary, #223548);
+}
+
+[data-theme="dark"] .cal-fc-wrap .fc .fc-list-event {
+  background: #0f172a;
+}
+
+[data-theme="dark"] .cal-fc-wrap .fc .fc-list-event:hover td {
+  background: #1e293b;
+}
+
+[data-theme="dark"] .fc-list-custom-main,
+[data-theme="dark"] .fc-list-custom-main strong {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .fc-list-custom-meta,
+[data-theme="dark"] .cal-fc-wrap .fc .fc-list-event-time {
+  color: #94a3b8;
+}
+
+[data-theme="dark"] .cal-fc-wrap .fc .cal-ev-class.cal-ev-theory .fc-custom-event {
+  background: #1b2d45 !important;
+  border-color: #2a3f59 !important;
+  color: #f5f6f7 !important;
+}
+
+[data-theme="dark"] .cal-fc-wrap .fc .cal-ev-class.cal-ev-lab .fc-custom-event {
+  background: #1e334d !important;
+  border-color: #36506e !important;
+  color: #f5f6f7 !important;
+}
+
+[data-theme="dark"] .cal-fc-wrap .fc .cal-ev-test .fc-custom-event {
+  background: rgba(37, 99, 235, 0.2) !important;
+  color: #dbeafe !important;
 }
 
 .fc-custom-top {

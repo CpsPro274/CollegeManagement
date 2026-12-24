@@ -15,6 +15,11 @@ const {
   StudentEnrollment,
   Ica,
   AttendanceSession,
+  Question,
+  ScheduledTest,
+  QuizAttempt,
+  Notification,
+  TimetableSlot,
 } = require("./models");
 
 const FIRST_NAMES = [
@@ -46,6 +51,11 @@ async function seed() {
   }
 
   await Promise.all([
+    TimetableSlot.deleteMany({}),
+    Notification.deleteMany({}),
+    QuizAttempt.deleteMany({}),
+    ScheduledTest.deleteMany({}),
+    Question.deleteMany({}),
     AttendanceSession.deleteMany({}),
     Ica.deleteMany({}),
     StudentEnrollment.deleteMany({}),
@@ -452,7 +462,7 @@ async function seed() {
       }
     }
   }
-  await SubjectAllocation.insertMany(allocations);
+  const createdAllocations = await SubjectAllocation.insertMany(allocations);
 
   // 9. Student Enrollments (all 7 subjects per student)
   const enrollments = [];
@@ -571,8 +581,324 @@ async function seed() {
     await AttendanceSession.insertMany(sessions.slice(i, i + 200));
   }
 
+  // 11. Question Bank (MCQs for shared subjects)
+  const questionTemplates = [
+    {
+      subjectId: sShared1._id,
+      teacherId: prof._id,
+      questionText: "What is the worst-case time complexity of binary search on a sorted array of size n?",
+      options: ["O(1)", "O(log n)", "O(n)", "O(n log n)"],
+      correctOptionIndex: 1,
+      marks: 1,
+      topic: "Searching",
+    },
+    {
+      subjectId: sShared1._id,
+      teacherId: prof._id,
+      questionText: "Which data structure follows the FIFO (First-In, First-Out) principle?",
+      options: ["Stack", "Queue", "Binary Search Tree", "Graph"],
+      correctOptionIndex: 1,
+      marks: 1,
+      topic: "Linear Structures",
+    },
+    {
+      subjectId: sShared1._id,
+      teacherId: faculty[0]._id,
+      questionText: "Which traversal of a Binary Search Tree yields elements in sorted ascending order?",
+      options: ["Preorder", "Inorder", "Postorder", "Level-order"],
+      correctOptionIndex: 1,
+      marks: 1,
+      topic: "Trees",
+    },
+    {
+      subjectId: sShared1._id,
+      teacherId: faculty[0]._id,
+      questionText: "What is the average-case time complexity for lookup in a well-sized hash table?",
+      options: ["O(1)", "O(log n)", "O(n)", "O(n^2)"],
+      correctOptionIndex: 0,
+      marks: 2,
+      topic: "Hashing",
+    },
+    {
+      subjectId: sShared1._id,
+      teacherId: prof._id,
+      questionText: "Which algorithm is commonly used to find shortest paths from a single source in a non-negative weighted graph?",
+      options: ["Kruskal's", "Dijkstra's", "Prim's", "Floyd-Warshall"],
+      correctOptionIndex: 1,
+      marks: 2,
+      topic: "Graphs",
+    },
+    {
+      subjectId: sShared2._id,
+      teacherId: faculty[2]._id,
+      questionText: "Which cloud service model provides virtualized computing resources over the internet?",
+      options: ["SaaS", "PaaS", "IaaS", "FaaS"],
+      correctOptionIndex: 2,
+      marks: 1,
+      topic: "Cloud Models",
+    },
+    {
+      subjectId: sShared2._id,
+      teacherId: faculty[2]._id,
+      questionText: "Which technique automatically adjusts compute capacity based on incoming traffic load?",
+      options: ["Sharding", "Auto-scaling", "Checkpointing", "Snapshotting"],
+      correctOptionIndex: 1,
+      marks: 1,
+      topic: "Elasticity",
+    },
+    {
+      subjectId: sShared3._id,
+      teacherId: faculty[3]._id,
+      questionText: "Which normal form eliminates transitive functional dependencies?",
+      options: ["1NF", "2NF", "3NF", "UNF"],
+      correctOptionIndex: 2,
+      marks: 1,
+      topic: "Normalization",
+    },
+    {
+      subjectId: sShared3._id,
+      teacherId: faculty[3]._id,
+      questionText: "In ACID properties of transactions, what does 'I' stand for?",
+      options: ["Integrity", "Isolation", "Indexing", "Idempotency"],
+      correctOptionIndex: 1,
+      marks: 1,
+      topic: "Transactions",
+    },
+    {
+      subjectId: sShared4._id,
+      teacherId: prof._id,
+      questionText: "What is the negation of the statement 'For all x, P(x)'?",
+      options: ["For all x, not P(x)", "There exists x such that not P(x)", "There exists x such that P(x)", "P(x) implies Q(x)"],
+      correctOptionIndex: 1,
+      marks: 1,
+      topic: "Predicate Logic",
+    },
+  ];
+  const createdQuestions = await Question.insertMany(questionTemplates);
+
+  // 12. Timetable Slots (Weekly schedule across BTECH_CS & other programmes)
+  const timetableSlots = [];
+  const csTheoryAllocs = createdAllocations.filter(
+    (a) => a.programmeId.equals(programmes[0]._id) && a.type === "Theory"
+  );
+  const csLabAllocs = createdAllocations.filter(
+    (a) => a.programmeId.equals(programmes[0]._id) && a.type === "Lab"
+  );
+  const slotHours = [
+    ["09:00", "10:00"],
+    ["10:00", "11:00"],
+    ["11:15", "12:15"],
+    ["13:15", "14:15"],
+    ["14:15", "15:15"],
+  ];
+
+  const makeSlot = (al, dayOfWeek, startTime, endTime, room) => ({
+    programmeId: al.programmeId,
+    academicYear: al.academicYear,
+    semester: al.semester,
+    division: al.division,
+    batch: al.batch,
+    type: al.type,
+    subjectId: al.subjectId,
+    teacherId: al.teacherId,
+    allocationId: al._id,
+    dayOfWeek,
+    startTime,
+    endTime,
+    room,
+  });
+
+  // Guarantee Prof. R. Verma (CS301 Div A) has clean Mon/Wed Theory + Tue/Thu Lab slots
+  const cs301TheoryA = csTheoryAllocs.find((a) => a.subjectId.equals(sShared1._id) && a.division === "A");
+  const cs301LabA1 = csLabAllocs.find((a) => a.subjectId.equals(sShared1._id) && a.division === "A" && a.batch === "A1");
+  const cs301LabA2 = csLabAllocs.find((a) => a.subjectId.equals(sShared1._id) && a.division === "A" && a.batch === "A2");
+  const cs305TheoryB = csTheoryAllocs.find((a) => a.subjectId.equals(sShared4._id) && a.division === "B");
+
+  if (cs301TheoryA) {
+    timetableSlots.push(
+      makeSlot(cs301TheoryA, 1, "09:00", "10:00", "CR-401"),
+      makeSlot(cs301TheoryA, 3, "09:00", "10:00", "CR-401")
+    );
+  }
+  if (cs301LabA1) {
+    timetableSlots.push(makeSlot(cs301LabA1, 2, "11:00", "13:00", "Lab-1"));
+  }
+  if (cs301LabA2) {
+    timetableSlots.push(makeSlot(cs301LabA2, 4, "11:00", "13:00", "Lab-2"));
+  }
+  if (cs305TheoryB) {
+    timetableSlots.push(makeSlot(cs305TheoryB, 5, "10:00", "11:00", "CR-402"));
+  }
+
+  // Add remaining Division A Theory classes for BTECH_CS on non-conflicting slots
+  const extraDivATheory = csTheoryAllocs.filter(
+    (a) => a.division === "A" && !a.subjectId.equals(sShared1._id)
+  );
+  for (let idx = 0; idx < extraDivATheory.length && idx < 4; idx += 1) {
+    const al = extraDivATheory[idx];
+    const [st, et] = slotHours[(idx + 1) % slotHours.length];
+    timetableSlots.push(makeSlot(al, (idx % 5) + 1, st, et, `CR-40${idx + 3}`));
+  }
+  if (timetableSlots.length > 0) {
+    await TimetableSlot.insertMany(timetableSlots);
+  }
+
+  // 14. Scheduled Tests & Online Quizzes + Quiz Attempts
+  const now = new Date();
+  const cs1Questions = createdQuestions.filter((q) => q.subjectId.equals(sShared1._id));
+  const pastQuizStart = new Date(now.getTime() - 3 * 60 * 60 * 1000);
+  const pastQuizEnd = new Date(now.getTime() - 2 * 60 * 60 * 1000);
+  const upcomingTest1Start = new Date(now.getTime() + 2 * oneDayMs);
+  upcomingTest1Start.setHours(10, 0, 0, 0);
+  const upcomingTest1End = new Date(upcomingTest1Start.getTime() + 60 * 60 * 1000);
+
+  const upcomingQuizStart = new Date(now.getTime() + 4 * oneDayMs);
+  upcomingQuizStart.setHours(14, 0, 0, 0);
+  const upcomingQuizEnd = new Date(upcomingQuizStart.getTime() + 20 * 60 * 1000);
+
+  const [endedQuiz] = await ScheduledTest.insertMany([
+    {
+      programmeId: programmes[0]._id,
+      subjectId: sShared1._id,
+      teacherId: prof._id,
+      academicYear,
+      semester: 3,
+      division: "A",
+      batch: null,
+      title: "DSA Pop Quiz 1",
+      examType: "Quiz",
+      startTime: pastQuizStart,
+      endTime: pastQuizEnd,
+      room: "Online",
+      maxMarks: cs1Questions.reduce((sum, q) => sum + q.marks, 0),
+      instructions: "Closed-book MCQ quiz covering Searching, Trees, and Hashing.",
+      isOnlineQuiz: true,
+      quizStatus: "published",
+      publishedAt: pastQuizStart,
+      teacherEndNotifiedAt: pastQuizEnd,
+      durationMinutes: 15,
+      questionCount: cs1Questions.length,
+      quizQuestions: cs1Questions.map((q) => ({
+        questionId: q._id,
+        questionText: q.questionText,
+        options: q.options,
+        correctOptionIndex: q.correctOptionIndex,
+        marks: q.marks,
+      })),
+    },
+    {
+      programmeId: programmes[0]._id,
+      subjectId: sShared1._id,
+      teacherId: prof._id,
+      academicYear,
+      semester: 3,
+      division: "A",
+      batch: null,
+      title: "Unit Test 1",
+      examType: "Test1",
+      startTime: upcomingTest1Start,
+      endTime: upcomingTest1End,
+      room: "CR-401",
+      maxMarks: 20,
+      instructions: "Modules 1 to 3. Scientific calculators allowed.",
+      isOnlineQuiz: false,
+    },
+    {
+      programmeId: programmes[0]._id,
+      subjectId: sShared1._id,
+      teacherId: prof._id,
+      academicYear,
+      semester: 3,
+      division: "A",
+      batch: null,
+      title: "DSA Practice Quiz 2",
+      examType: "Quiz",
+      startTime: upcomingQuizStart,
+      endTime: upcomingQuizEnd,
+      room: "Online",
+      maxMarks: cs1Questions.reduce((sum, q) => sum + q.marks, 0),
+      instructions: "Online proctored quiz.",
+      isOnlineQuiz: true,
+      quizStatus: "scheduled",
+      durationMinutes: 20,
+      questionCount: cs1Questions.length,
+      quizQuestions: cs1Questions.map((q) => ({
+        questionId: q._id,
+        questionText: q.questionText,
+        options: q.options,
+        correctOptionIndex: q.correctOptionIndex,
+        marks: q.marks,
+      })),
+    },
+  ]);
+
+  // Seed QuizAttempts for Div A students on endedQuiz
+  const quizAttempts = csDivA.slice(0, 12).map((stu, idx) => {
+    const answers = cs1Questions.map((q, qIdx) => ({
+      questionId: q._id,
+      selectedOptionIndex: (idx + qIdx) % 3 === 0 ? q.correctOptionIndex : (q.correctOptionIndex + 1) % 4,
+    }));
+    const rawScore = cs1Questions.reduce((sum, q, qIdx) => {
+      return answers[qIdx].selectedOptionIndex === q.correctOptionIndex ? sum + q.marks : sum;
+    }, 0);
+    return {
+      scheduledTestId: endedQuiz._id,
+      studentId: stu._id,
+      answers,
+      status: "submitted",
+      startedAt: pastQuizStart,
+      expiresAt: pastQuizEnd,
+      submittedAt: new Date(pastQuizStart.getTime() + 10 * 60 * 1000),
+      rawScore,
+      maxScore: endedQuiz.maxMarks,
+    };
+  });
+  await QuizAttempt.insertMany(quizAttempts);
+
+  // 15. ICA Marks (Test1 for BTECH_CS Div A CS301)
+  const icaDocs = csDivA.map((stu, idx) => {
+    const isAbsent = idx === 4;
+    return {
+      studentId: stu._id,
+      subjectId: sShared1._id,
+      programmeId: programmes[0]._id,
+      teacherId: prof._id,
+      examType: "Test1",
+      academicYear,
+      semester: 3,
+      maxMarks: 20,
+      marksAwarded: isAbsent ? null : 12 + (idx % 8),
+      status: isAbsent ? "ABSENT" : "PRESENT",
+      lastModifiedBy: prof._id,
+    };
+  });
+  await Ica.insertMany(icaDocs);
+
+  // 16. Notifications (for Div A students & Prof. R. Verma)
+  const notifs = [
+    {
+      recipientId: prof._id,
+      senderId: null,
+      type: "QUIZ_ENDED",
+      title: `Quiz Ended: ${endedQuiz.title}`,
+      message: `Your quiz "${endedQuiz.title}" for CS301 (Div A) is now over. Open the Academic Calendar to review results and attendance.`,
+      scheduledTestId: endedQuiz._id,
+      isRead: false,
+    },
+    ...csDivA.slice(0, 10).map((stu) => ({
+      recipientId: stu._id,
+      senderId: prof._id,
+      type: "TEST_SCHEDULED",
+      title: "Test Scheduled: Unit Test 1",
+      message: `Prof. R. Verma scheduled Unit Test 1 for CS301 (Data Structures) in CR-401.`,
+      scheduledTestId: endedQuiz._id,
+      isRead: false,
+    })),
+  ];
+  await Notification.insertMany(notifs);
+
   console.log(
-    `Seeded 3 organizations (QM, SYMBIOSIS, MANIPAL), 6 institutions, 12 colleges, ${programmes.length} programmes, ${offerings.length} offerings, ${faculty.length} teachers, ${students.length} students, ${sessions.length} lectures!`
+    `Seeded 3 organizations (QM, SYMBIOSIS, MANIPAL), 6 institutions, 12 colleges, ${programmes.length} programmes, ${offerings.length} offerings, ${faculty.length} teachers, ${students.length} students, ${sessions.length} lectures, ${timetableSlots.length} timetable slots, ${createdQuestions.length} questions, 3 tests/quizzes, ${icaDocs.length} ICA records!`
   );
 
   await mongoose.disconnect();

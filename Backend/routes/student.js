@@ -9,6 +9,7 @@ const {
   ScheduledTest,
   Notification,
   QuizAttempt,
+  TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
 const {
@@ -741,6 +742,75 @@ router.get("/scheduled-tests/:id/result", async (req, res) => {
     });
   } catch (err) {
     return handleError(res, err, "Failed to load quiz result");
+  }
+});
+
+// GET /api/student/timetable
+router.get("/timetable", async (req, res) => {
+  try {
+    const rec = await StudentAcademicRecord.findOne({
+      studentId: req.user.userId,
+      status: "ACTIVE",
+      isDeleted: { $ne: true },
+    })
+      .sort({ semester: -1, createdAt: -1 })
+      .lean();
+
+    if (!rec) {
+      return res.json({ slots: [] });
+    }
+
+    const enrollments = await StudentEnrollment.find({
+      studentId: req.user.userId,
+      programmeId: rec.programmeId,
+      academicYear: rec.academicYear,
+      semester: rec.semester,
+      division: rec.division,
+      isDeleted: { $ne: true },
+    })
+      .select("subjectId batch")
+      .lean();
+
+    const enrolledSubjIds = enrollments.map((e) => e.subjectId);
+    if (enrolledSubjIds.length === 0) {
+      return res.json({ slots: [] });
+    }
+
+    const batchFilter = rec.batch ? { $in: [null, rec.batch] } : null;
+    const slots = await TimetableSlot.find({
+      programmeId: rec.programmeId,
+      academicYear: rec.academicYear,
+      semester: rec.semester,
+      division: rec.division,
+      batch: batchFilter,
+      subjectId: { $in: enrolledSubjIds },
+      isDeleted: { $ne: true },
+    })
+      .populate("subjectId", "subjectCode name")
+      .populate("teacherId", "name")
+      .sort({ dayOfWeek: 1, startTime: 1 })
+      .lean();
+
+    return res.json({
+      slots: slots.map((s) => ({
+        id: s._id.toString(),
+        academicYear: s.academicYear,
+        semester: s.semester,
+        division: s.division,
+        batch: s.batch,
+        type: s.type,
+        subjectId: s.subjectId?._id?.toString() || "",
+        subjectCode: s.subjectId?.subjectCode || "",
+        subjectName: s.subjectId?.name || "",
+        teacherName: s.teacherId?.name || "Faculty",
+        dayOfWeek: s.dayOfWeek,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        room: s.room || "",
+      })),
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load timetable");
   }
 });
 

@@ -45,11 +45,15 @@ function formatDateTime(isoStr) {
   });
 }
 
-function FacultyDashboard({ token }) {
+function FacultyDashboard({ token, initialPrefill = null, onConsumePrefill }) {
   const [programmes, setProgrammes] = useState([]);
   const [selectedProgrammeId, setSelectedProgrammeId] = useState(null);
   const [selectedAllocationId, setSelectedAllocationId] = useState(null);
   const [activeTab, setActiveTab] = useState("mark"); // "mark" | "view"
+  const prefillRef = useRef(initialPrefill);
+  useEffect(() => {
+    prefillRef.current = initialPrefill;
+  }, [initialPrefill]);
 
   const [roster, setRoster] = useState([]);
   const [presenceMap, setPresenceMap] = useState({});
@@ -128,6 +132,27 @@ function FacultyDashboard({ token }) {
         const list = data.programmes || [];
         setProgrammes(list);
         setError("");
+        const pendingPrefill = prefillRef.current;
+        if (pendingPrefill && list.length > 0) {
+          const matchedProg = list.find((p) => p.programme._id === pendingPrefill.programmeId);
+          const matchedAlloc = matchedProg?.allocations?.find(
+            (a) => a._id === pendingPrefill.allocationId
+          );
+          if (matchedProg && matchedAlloc) {
+            setSelectedProgrammeId(matchedProg.programme._id);
+            setSelectedAllocationId(matchedAlloc._id);
+            setActiveTab("mark");
+            setAllocFilter("ALL");
+            setIsExtra(false);
+            if (pendingPrefill.date) setLectureDate(pendingPrefill.date);
+            if (pendingPrefill.startTime) setStartTimeStr(pendingPrefill.startTime);
+            if (pendingPrefill.endTime) setEndTimeStr(pendingPrefill.endTime);
+            prefillRef.current = null;
+            onConsumePrefill?.();
+            setLoadedAllocationsToken(token);
+            return;
+          }
+        }
         if (list.length > 0) {
           const firstProg = list[0];
           const firstAlloc = firstProg.allocations?.[0] || null;

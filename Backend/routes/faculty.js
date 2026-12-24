@@ -12,6 +12,7 @@ const {
   User,
   Question,
   QuizAttempt,
+  TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
 const { sendTestNotificationEmail } = require("../utils/mailer");
@@ -1650,6 +1651,44 @@ router.post("/scheduled-tests/:id/attendance", async (req, res) => {
     });
   } catch (err) {
     return handleError(res, err, "Failed to save quiz attendance");
+  }
+});
+
+// GET /api/faculty/timetable
+router.get("/timetable", async (req, res) => {
+  try {
+    const slots = await TimetableSlot.find({
+      teacherId: req.user.userId,
+      isDeleted: { $ne: true },
+    })
+      .populate("programmeId", "programmeCode name")
+      .populate("subjectId", "subjectCode name")
+      .sort({ dayOfWeek: 1, startTime: 1 })
+      .lean();
+
+    return res.json({
+      slots: slots.map((s) => ({
+        id: s._id.toString(),
+        programmeId: s.programmeId?._id?.toString() || "",
+        programmeCode: s.programmeId?.programmeCode || "",
+        programmeName: s.programmeId?.name || "",
+        academicYear: s.academicYear,
+        semester: s.semester,
+        division: s.division,
+        batch: s.batch,
+        type: s.type,
+        subjectId: s.subjectId?._id?.toString() || "",
+        subjectCode: s.subjectId?.subjectCode || "",
+        subjectName: s.subjectId?.name || "",
+        allocationId: s.allocationId ? s.allocationId.toString() : "",
+        dayOfWeek: s.dayOfWeek,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        room: s.room || "",
+      })),
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load timetable");
   }
 });
 

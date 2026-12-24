@@ -27,6 +27,7 @@ function App() {
   const [currentPath, setCurrentPath] = useState(
     () => window.location.pathname || "/"
   );
+  const [attendancePrefill, setAttendancePrefill] = useState(null);
 
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
@@ -249,7 +250,16 @@ function App() {
     effectivePath === "/calendar" &&
     (user.role === "faculty" || user.role === "student")
   ) {
-    content = <CalendarPage user={user} token={token} />;
+    content = (
+      <CalendarPage
+        user={user}
+        token={token}
+        onOpenAttendance={(prefill) => {
+          setAttendancePrefill(prefill);
+          navigate("/");
+        }}
+      />
+    );
   } else if (user.role === "admin" && effectivePath === "/admin/graph") {
     content = <AdminGraph token={token} onNavigate={navigate} />;
   } else if (user.role === "admin" && effectivePath === "/admin/hierarchy") {
@@ -272,7 +282,13 @@ function App() {
     user.role === "faculty" &&
     (effectivePath === "/" || effectivePath === "/attendance")
   ) {
-    content = <FacultyDashboard token={token} />;
+    content = (
+      <FacultyDashboard
+        token={token}
+        initialPrefill={attendancePrefill}
+        onConsumePrefill={() => setAttendancePrefill(null)}
+      />
+    );
   } else if (
     user.role === "student" &&
     (effectivePath === "/" || effectivePath === "/attendance")
