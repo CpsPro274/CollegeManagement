@@ -107,11 +107,324 @@ async function resolveActiveStudentContext(studentObjectId) {
   return { academicRecord, programme, activeOfferingKeys };
 }
 
+async function fetchStudentIcaRecords(
+  studentObjectId,
+  { sort = { academicYear: -1, semester: -1, examType: 1 }, limit } = {}
+) {
+  const docs = await Ica.find({
+    studentId: studentObjectId,
+    isDeleted: { $ne: true },
+  })
+    .populate(PROG_HIERARCHY_POPULATE)
+    .populate({
+      path: "subjectId",
+      match: { isDeleted: { $ne: true } },
+      select: "subjectCode name",
+    })
+    .populate("teacherId", "name")
+    .sort(sort)
+    .lean();
+
+  const activeHierarchyDocs = docs.filter(
+    (d) => d.subjectId && isHierarchyActive(d.programmeId)
+  );
+
+  const progIds = [...new Set(activeHierarchyDocs.map((d) => d.programmeId._id.toString()))];
+  const subIds = [...new Set(activeHierarchyDocs.map((d) => d.subjectId._id.toString()))];
+
+  const offerings =
+    progIds.length > 0 && subIds.length > 0
+      ? await SubjectOffering.find({
+          programmeId: { $in: progIds },
+          subjectId: { $in: subIds },
+          isDeleted: { $ne: true },
+        })
+          .select("subjectId programmeId academicYear semester")
+          .lean()
+      : [];
+
+  const nonDeletedOfferingKeys = new Set(
+    offerings.map((o) => `${o.subjectId}:${o.programmeId}:${o.academicYear}:${o.semester}`)
+  );
+
+  const filtered = activeHierarchyDocs.filter((d) =>
+    nonDeletedOfferingKeys.has(
+      `${d.subjectId._id}:${d.programmeId._id}:${d.academicYear}:${d.semester}`
+    )
+  );
+
+  const sliced = typeof limit === "number" ? filtered.slice(0, limit) : filtered;
+
+  return sliced.map((d) => ({
+    id: d._id.toString(),
+    subjectCode: d.subjectId.subjectCode,
+    subjectName: d.subjectId.name,
+    teacherName: d.teacherId?.name || "—",
+    examType: d.examType,
+    academicYear: d.academicYear,
+    semester: d.semester,
+    maxMarks: d.maxMarks,
+    marksAwarded: d.marksAwarded,
+    status: d.status,
+  }));
+}
+
+async function fetchStudentScheduledTests(
+  studentId,
+  { records: existingRecords, enrollments: existingEnrollments, endTimeGte, limit } = {}
+) {
+  const [records, enrollments] =
+    existingRecords && existingEnrollments
+      ? [existingRecords, existingEnrollments]
+      : await Promise.all([
+          StudentAcademicRecord.find({
+            studentId,
+            status: "ACTIVE",
+            isDeleted: { $ne: true },
+          })
+            .select("programmeId academicYear semester division batch")
+            .lean(),
+          StudentEnrollment.find({
+            studentId,
+            isDeleted: { $ne: true },
+          })
+            .select("programmeId subjectId academicYear semester division batch")
+            .lean(),
+        ]);
+
+  if (records.length === 0 || enrollments.length === 0) {
+    return [];
+  }
+
+  const recordByKey = new Map(
+    records.map((r) => [
+      `${r.programmeId?._id || r.programmeId}:${r.academicYear}:${r.semester}:${r.division}`,
+      r,
+    ])
+  );
+
+  const enrolledOrs = [];
+  for (const enr of enrollments) {
+    const progId = enr.programmeId?._id || enr.programmeId;
+    const recKey = `${progId}:${enr.academicYear}:${enr.semester}:${enr.division}`;
+    const rec = recordByKey.get(recKey);
+    if (!rec) continue;
+
+    const batchOptions = [null];
+    if (enr.batch || rec.batch) {
+      batchOptions.push(enr.batch || rec.batch);
+    }
+    enrolledOrs.push({
+      programmeId: progId,
+      subjectId: enr.subjectId?._id || enr.subjectId,
+      academicYear: enr.academicYear,
+      semester: enr.semester,
+      division: enr.division,
+      batch: { $in: batchOptions },
+    });
+  }
+
+  if (enrolledOrs.length === 0) {
+    return [];
+  }
+
+  const query = {
+    isDeleted: { $ne: true },
+    $or: enrolledOrs,
+  };
+  if (endTimeGte) {
+    query.endTime = { $gte: endTimeGte };
+  }
+
+  const docs = await ScheduledTest.find(query)
+    .populate("subjectId", "subjectCode name isDeleted")
+    .populate("teacherId", "name sapId")
+    .populate("programmeId", "programmeCode name")
+    .sort({ startTime: 1 })
+    .lean();
+
+  const validDocs = docs.filter((d) => d.subjectId && !d.subjectId.isDeleted && d.programmeId);
+  const slicedDocs = typeof limit === "number" ? validDocs.slice(0, limit) : validDocs;
+  const testIds = slicedDocs.map((d) => d._id);
+  const attempts =
+    testIds.length > 0
+      ? await QuizAttempt.find({
+          scheduledTestId: { $in: testIds },
+          studentId,
+        }).lean()
+      : [];
+  const attemptByTestId = new Map(attempts.map((a) => [a.scheduledTestId.toString(), a]));
+  const nowMs = Date.now();
+
+  return slicedDocs.map((d) => {
+    const att = attemptByTestId.get(d._id.toString()) || null;
+    const ended = nowMs >= new Date(d.endTime).getTime();
+    return {
+      id: d._id.toString(),
+      programmeCode: d.programmeId.programmeCode,
+      programmeName: d.programmeId.name,
+      subjectId: d.subjectId._id.toString(),
+      subjectCode: d.subjectId.subjectCode,
+      subjectName: d.subjectId.name,
+      teacherName: d.teacherId?.name || "Faculty",
+      teacherSapId: d.teacherId?.sapId || "",
+      academicYear: d.academicYear,
+      semester: d.semester,
+      division: d.division,
+      batch: d.batch,
+      title: d.title,
+      examType: d.examType,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      room: d.room || "",
+      maxMarks: d.maxMarks ?? null,
+      instructions: d.instructions || "",
+      isOnlineQuiz: Boolean(d.isOnlineQuiz),
+      quizStatus: d.quizStatus || "scheduled",
+      durationMinutes: d.durationMinutes ?? null,
+      questionCount: d.questionCount ?? null,
+      attemptSummary: att
+        ? {
+            status: att.status,
+            startedAt: att.startedAt,
+            expiresAt: att.expiresAt,
+            submittedAt: att.submittedAt,
+            violationReason: att.violationReason,
+            ...(ended ? { rawScore: att.rawScore, maxScore: att.maxScore } : {}),
+          }
+        : null,
+    };
+  });
+}
+
+async function fetchTimetableSlots({
+  programmeId,
+  academicYear,
+  semester,
+  division,
+  batch,
+  subjectIds,
+  dayOfWeek,
+}) {
+  if (!subjectIds || subjectIds.length === 0 || dayOfWeek === 0) {
+    return [];
+  }
+
+  const batchFilter = batch ? { $in: [null, batch] } : null;
+  const filter = {
+    programmeId,
+    academicYear,
+    semester,
+    division,
+    batch: batchFilter,
+    subjectId: { $in: subjectIds },
+    isDeleted: { $ne: true },
+  };
+  if (typeof dayOfWeek === "number") {
+    filter.dayOfWeek = dayOfWeek;
+  }
+
+  const slots = await TimetableSlot.find(filter)
+    .populate("subjectId", "subjectCode name")
+    .populate("teacherId", "name")
+    .sort({ dayOfWeek: 1, startTime: 1 })
+    .lean();
+
+  return slots.map((s) => ({
+    id: s._id.toString(),
+    academicYear: s.academicYear,
+    semester: s.semester,
+    division: s.division,
+    batch: s.batch,
+    type: s.type,
+    subjectId: s.subjectId?._id?.toString() || "",
+    subjectCode: s.subjectId?.subjectCode || "",
+    subjectName: s.subjectId?.name || "",
+    teacherName: s.teacherId?.name || "Faculty",
+    dayOfWeek: s.dayOfWeek,
+    startTime: s.startTime,
+    endTime: s.endTime,
+    room: s.room || "",
+  }));
+}
+
+async function fetchStudentNotifications(userId, { unreadOnly = false, limit = 30 } = {}) {
+  const itemFilter = {
+    recipientId: userId,
+    ...(unreadOnly ? { isRead: false } : {}),
+  };
+  const [items, unreadCount] = await Promise.all([
+    Notification.find(itemFilter)
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean(),
+    Notification.countDocuments({ recipientId: userId, isRead: false }),
+  ]);
+
+  return {
+    unreadCount,
+    notifications: items.map((n) => ({
+      id: n._id.toString(),
+      type: n.type,
+      title: n.title,
+      message: n.message,
+      scheduledTestId: n.scheduledTestId ? n.scheduledTestId.toString() : null,
+      isRead: Boolean(n.isRead),
+      createdAt: n.createdAt,
+    })),
+  };
+}
+
 // GET /api/student/dashboard
 router.get("/dashboard", async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
-    const ctx = await resolveActiveStudentContext(studentObjectId);
+    const [ctx, recentIcaRows, notifSummary] = await Promise.all([
+      resolveActiveStudentContext(studentObjectId),
+      fetchStudentIcaRecords(studentObjectId, {
+        sort: { updatedAt: -1, createdAt: -1 },
+        limit: 6,
+      }),
+      fetchStudentNotifications(req.user.userId, { unreadOnly: true, limit: 5 }),
+    ]);
+
+    const recentIca = recentIcaRows.map(
+      ({
+        id,
+        subjectCode,
+        subjectName,
+        examType,
+        academicYear,
+        semester,
+        maxMarks,
+        marksAwarded,
+        status,
+      }) => ({
+        id,
+        subjectCode,
+        subjectName,
+        examType,
+        academicYear,
+        semester,
+        maxMarks,
+        marksAwarded,
+        status,
+      })
+    );
+
+    const unreadNotifications = {
+      count: notifSummary.unreadCount,
+      items: notifSummary.notifications.map(
+        ({ id, type, title, message, scheduledTestId, createdAt }) => ({
+          id,
+          type,
+          title,
+          message,
+          scheduledTestId,
+          createdAt,
+        })
+      ),
+    };
 
     if (!ctx) {
       return res.json({
@@ -119,6 +432,11 @@ router.get("/dashboard", async (req, res) => {
         academicRecord: null,
         overallAttendance: { presentHours: 0, totalHours: 0, percentage: null },
         subjects: [],
+        todaySchedule: [],
+        upcomingTests: [],
+        recentIca,
+        unreadNotifications,
+        attendanceTrend: [],
       });
     }
 
@@ -141,10 +459,18 @@ router.get("/dashboard", async (req, res) => {
       (e) => e.subjectId && activeOfferingKeys.has(`${e.subjectId._id}:${e.semester}`)
     );
     const activeSubjectIds = activeEnrollments.map((e) => e.subjectId._id);
+    const currentSemSubjectIds = activeEnrollments
+      .filter(
+        (e) =>
+          e.semester === academicRecord.semester &&
+          e.division === academicRecord.division
+      )
+      .map((e) => e.subjectId._id);
+    const todayDayOfWeek = new Date().getDay();
 
-    const attendanceRows =
+    const [attendanceRows, todaySlots, upcomingTestRows, recentAttendanceSessions] = await Promise.all([
       activeSubjectIds.length > 0
-        ? await AttendanceSession.aggregate([
+        ? AttendanceSession.aggregate([
             {
               $match: {
                 "records.studentId": studentObjectId,
@@ -170,7 +496,111 @@ router.get("/dashboard", async (req, res) => {
               },
             },
           ])
-        : [];
+        : Promise.resolve([]),
+      fetchTimetableSlots({
+        programmeId: programme._id,
+        academicYear: academicRecord.academicYear,
+        semester: academicRecord.semester,
+        division: academicRecord.division,
+        batch: academicRecord.batch,
+        subjectIds: currentSemSubjectIds,
+        dayOfWeek: todayDayOfWeek,
+      }),
+      fetchStudentScheduledTests(req.user.userId, {
+        records: [academicRecord],
+        enrollments: activeEnrollments,
+        endTimeGte: new Date(),
+        limit: 5,
+      }),
+      activeSubjectIds.length > 0
+        ? AttendanceSession.find({
+            "records.studentId": studentObjectId,
+            programmeId: programme._id,
+            academicYear: academicRecord.academicYear,
+            semester: academicRecord.semester,
+            subjectId: { $in: activeSubjectIds },
+            isDeleted: { $ne: true },
+          })
+            .select("startTime records")
+            .sort({ startTime: -1 })
+            .limit(10)
+            .lean()
+        : Promise.resolve([]),
+    ]);
+
+    const attendanceTrend = [...recentAttendanceSessions].reverse().map((s) => {
+      const d = new Date(s.startTime);
+      const label = Number.isNaN(d.getTime())
+        ? ""
+        : d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+      const myRecord = s.records?.find(
+        (r) => r.studentId && r.studentId.toString() === req.user.userId
+      );
+      return {
+        label,
+        value: myRecord?.isPresent ? 100 : 0,
+      };
+    });
+
+    const todaySchedule = todaySlots.map(
+      ({
+        id,
+        subjectId,
+        subjectCode,
+        subjectName,
+        teacherName,
+        type,
+        startTime,
+        endTime,
+        room,
+        division,
+        batch,
+      }) => ({
+        id,
+        subjectId,
+        subjectCode,
+        subjectName,
+        teacherName,
+        type,
+        startTime,
+        endTime,
+        room,
+        division,
+        batch,
+      })
+    );
+
+    const upcomingTests = upcomingTestRows.map(
+      ({
+        id,
+        subjectCode,
+        subjectName,
+        title,
+        examType,
+        startTime,
+        endTime,
+        room,
+        maxMarks,
+        isOnlineQuiz,
+        quizStatus,
+        durationMinutes,
+        attemptSummary,
+      }) => ({
+        id,
+        subjectCode,
+        subjectName,
+        title,
+        examType,
+        startTime,
+        endTime,
+        room,
+        maxMarks,
+        isOnlineQuiz,
+        quizStatus,
+        durationMinutes,
+        attemptSummary,
+      })
+    );
 
     const statsBySubject = new Map();
     for (const row of attendanceRows) {
@@ -247,6 +677,11 @@ router.get("/dashboard", async (req, res) => {
         percentage: calcPct(overallPresent, overallTotal),
       },
       subjects,
+      todaySchedule,
+      upcomingTests,
+      recentIca,
+      unreadNotifications,
+      attendanceTrend,
     });
   } catch (err) {
     return handleError(res, err, "Failed to load student dashboard");
@@ -322,61 +757,7 @@ router.get("/attendance-details", async (req, res) => {
 router.get("/ica", async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
-    const docs = await Ica.find({
-      studentId: studentObjectId,
-      isDeleted: { $ne: true },
-    })
-      .populate(PROG_HIERARCHY_POPULATE)
-      .populate({
-        path: "subjectId",
-        match: { isDeleted: { $ne: true } },
-        select: "subjectCode name",
-      })
-      .populate("teacherId", "name")
-      .sort({ academicYear: -1, semester: -1, examType: 1 })
-      .lean();
-
-    const activeHierarchyDocs = docs.filter(
-      (d) => d.subjectId && isHierarchyActive(d.programmeId)
-    );
-
-    const progIds = [...new Set(activeHierarchyDocs.map((d) => d.programmeId._id.toString()))];
-    const subIds = [...new Set(activeHierarchyDocs.map((d) => d.subjectId._id.toString()))];
-
-    const offerings =
-      progIds.length > 0 && subIds.length > 0
-        ? await SubjectOffering.find({
-            programmeId: { $in: progIds },
-            subjectId: { $in: subIds },
-            isDeleted: { $ne: true },
-          })
-            .select("subjectId programmeId academicYear semester")
-            .lean()
-        : [];
-
-    const nonDeletedOfferingKeys = new Set(
-      offerings.map((o) => `${o.subjectId}:${o.programmeId}:${o.academicYear}:${o.semester}`)
-    );
-
-    const records = activeHierarchyDocs
-      .filter((d) =>
-        nonDeletedOfferingKeys.has(
-          `${d.subjectId._id}:${d.programmeId._id}:${d.academicYear}:${d.semester}`
-        )
-      )
-      .map((d) => ({
-        id: d._id.toString(),
-        subjectCode: d.subjectId.subjectCode,
-        subjectName: d.subjectId.name,
-        teacherName: d.teacherId?.name || "—",
-        examType: d.examType,
-        academicYear: d.academicYear,
-        semester: d.semester,
-        maxMarks: d.maxMarks,
-        marksAwarded: d.marksAwarded,
-        status: d.status,
-      }));
-
+    const records = await fetchStudentIcaRecords(studentObjectId);
     return res.json({ records });
   } catch (err) {
     return handleError(res, err, "Failed to load ICA marks");
@@ -386,116 +767,7 @@ router.get("/ica", async (req, res) => {
 // GET /api/student/scheduled-tests
 router.get("/scheduled-tests", async (req, res) => {
   try {
-    const [records, enrollments] = await Promise.all([
-      StudentAcademicRecord.find({
-        studentId: req.user.userId,
-        status: "ACTIVE",
-        isDeleted: { $ne: true },
-      })
-        .select("programmeId academicYear semester division batch")
-        .lean(),
-      StudentEnrollment.find({
-        studentId: req.user.userId,
-        isDeleted: { $ne: true },
-      })
-        .select("programmeId subjectId academicYear semester division batch")
-        .lean(),
-    ]);
-
-    if (records.length === 0 || enrollments.length === 0) {
-      return res.json({ tests: [] });
-    }
-
-    const activeRecKeys = new Set(
-      records.map((r) => `${r.programmeId}:${r.academicYear}:${r.semester}:${r.division}`)
-    );
-    const enrolledOrs = [];
-    for (const enr of enrollments) {
-      const recKey = `${enr.programmeId}:${enr.academicYear}:${enr.semester}:${enr.division}`;
-      if (!activeRecKeys.has(recKey)) continue;
-      const rec = records.find(
-        (r) => `${r.programmeId}:${r.academicYear}:${r.semester}:${r.division}` === recKey
-      );
-      const batchOptions = [null];
-      if (enr.batch || rec?.batch) {
-        batchOptions.push(enr.batch || rec.batch);
-      }
-      enrolledOrs.push({
-        programmeId: enr.programmeId,
-        subjectId: enr.subjectId,
-        academicYear: enr.academicYear,
-        semester: enr.semester,
-        division: enr.division,
-        batch: { $in: batchOptions },
-      });
-    }
-
-    if (enrolledOrs.length === 0) {
-      return res.json({ tests: [] });
-    }
-
-    const docs = await ScheduledTest.find({
-      isDeleted: { $ne: true },
-      $or: enrolledOrs,
-    })
-      .populate("subjectId", "subjectCode name isDeleted")
-      .populate("teacherId", "name sapId")
-      .populate("programmeId", "programmeCode name")
-      .sort({ startTime: 1 })
-      .lean();
-
-    const validDocs = docs.filter((d) => d.subjectId && !d.subjectId.isDeleted && d.programmeId);
-    const testIds = validDocs.map((d) => d._id);
-    const attempts =
-      testIds.length > 0
-        ? await QuizAttempt.find({
-            scheduledTestId: { $in: testIds },
-            studentId: req.user.userId,
-          }).lean()
-        : [];
-    const attemptByTestId = new Map(attempts.map((a) => [a.scheduledTestId.toString(), a]));
-    const nowMs = Date.now();
-
-    const tests = validDocs.map((d) => {
-      const att = attemptByTestId.get(d._id.toString()) || null;
-      const ended = nowMs >= new Date(d.endTime).getTime();
-      return {
-        id: d._id.toString(),
-        programmeCode: d.programmeId.programmeCode,
-        programmeName: d.programmeId.name,
-        subjectId: d.subjectId._id.toString(),
-        subjectCode: d.subjectId.subjectCode,
-        subjectName: d.subjectId.name,
-        teacherName: d.teacherId?.name || "Faculty",
-        teacherSapId: d.teacherId?.sapId || "",
-        academicYear: d.academicYear,
-        semester: d.semester,
-        division: d.division,
-        batch: d.batch,
-        title: d.title,
-        examType: d.examType,
-        startTime: d.startTime,
-        endTime: d.endTime,
-        room: d.room || "",
-        maxMarks: d.maxMarks ?? null,
-        instructions: d.instructions || "",
-        isOnlineQuiz: Boolean(d.isOnlineQuiz),
-        quizStatus: d.quizStatus || "scheduled",
-        durationMinutes: d.durationMinutes ?? null,
-        questionCount: d.questionCount ?? null,
-        attemptSummary: att
-          ? {
-              status: att.status,
-              startedAt: att.startedAt,
-              expiresAt: att.expiresAt,
-              submittedAt: att.submittedAt,
-              violationReason: att.violationReason,
-              ...(ended ? { rawScore: att.rawScore, maxScore: att.maxScore } : {}),
-            }
-          : null,
-      };
-    });
-
+    const tests = await fetchStudentScheduledTests(req.user.userId);
     return res.json({ tests });
   } catch (err) {
     return handleError(res, err, "Failed to load scheduled tests");
@@ -792,44 +1064,16 @@ router.get("/timetable", async (req, res) => {
       .select("subjectId batch")
       .lean();
 
-    const enrolledSubjIds = enrollments.map((e) => e.subjectId);
-    if (enrolledSubjIds.length === 0) {
-      return res.json({ slots: [] });
-    }
-
-    const batchFilter = rec.batch ? { $in: [null, rec.batch] } : null;
-    const slots = await TimetableSlot.find({
+    const slots = await fetchTimetableSlots({
       programmeId: rec.programmeId,
       academicYear: rec.academicYear,
       semester: rec.semester,
       division: rec.division,
-      batch: batchFilter,
-      subjectId: { $in: enrolledSubjIds },
-      isDeleted: { $ne: true },
-    })
-      .populate("subjectId", "subjectCode name")
-      .populate("teacherId", "name")
-      .sort({ dayOfWeek: 1, startTime: 1 })
-      .lean();
-
-    return res.json({
-      slots: slots.map((s) => ({
-        id: s._id.toString(),
-        academicYear: s.academicYear,
-        semester: s.semester,
-        division: s.division,
-        batch: s.batch,
-        type: s.type,
-        subjectId: s.subjectId?._id?.toString() || "",
-        subjectCode: s.subjectId?.subjectCode || "",
-        subjectName: s.subjectId?.name || "",
-        teacherName: s.teacherId?.name || "Faculty",
-        dayOfWeek: s.dayOfWeek,
-        startTime: s.startTime,
-        endTime: s.endTime,
-        room: s.room || "",
-      })),
+      batch: rec.batch,
+      subjectIds: enrollments.map((e) => e.subjectId),
     });
+
+    return res.json({ slots });
   } catch (err) {
     return handleError(res, err, "Failed to load timetable");
   }
@@ -838,26 +1082,8 @@ router.get("/timetable", async (req, res) => {
 // GET /api/student/notifications
 router.get("/notifications", async (req, res) => {
   try {
-    const [items, unreadCount] = await Promise.all([
-      Notification.find({ recipientId: req.user.userId })
-        .sort({ createdAt: -1 })
-        .limit(30)
-        .lean(),
-      Notification.countDocuments({ recipientId: req.user.userId, isRead: false }),
-    ]);
-
-    return res.json({
-      unreadCount,
-      notifications: items.map((n) => ({
-        id: n._id.toString(),
-        type: n.type,
-        title: n.title,
-        message: n.message,
-        scheduledTestId: n.scheduledTestId ? n.scheduledTestId.toString() : null,
-        isRead: Boolean(n.isRead),
-        createdAt: n.createdAt,
-      })),
-    });
+    const result = await fetchStudentNotifications(req.user.userId, { limit: 30 });
+    return res.json(result);
   } catch (err) {
     return handleError(res, err, "Failed to load notifications");
   }

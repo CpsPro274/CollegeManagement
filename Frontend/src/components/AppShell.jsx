@@ -47,8 +47,9 @@ function AppShell({
   ]
     .filter(Boolean)
     .join(" · ");
+  const isDashboard =
+    (userRole === "student" || userRole === "faculty") && currentPath === "/";
   const isAttendance =
-    currentPath === "/" ||
     currentPath === "/attendance" ||
     (userRole === "admin" && currentPath === "/admin");
   const isIca = currentPath === "/ica";
@@ -165,11 +166,21 @@ function AppShell({
           </button>
 
           <nav className="topbar-nav" aria-label="Main navigation">
+            {(userRole === "student" || userRole === "faculty") && (
+              <button
+                type="button"
+                className={`topbar-nav-btn ${isDashboard ? "active" : ""}`}
+                aria-current={isDashboard ? "page" : undefined}
+                onClick={() => onNavigate("/")}
+              >
+                Dashboard
+              </button>
+            )}
             <button
               type="button"
               className={`topbar-nav-btn ${isAttendance ? "active" : ""}`}
               aria-current={isAttendance ? "page" : undefined}
-              onClick={() => onNavigate(homePath)}
+              onClick={() => onNavigate(userRole === "admin" ? homePath : "/attendance")}
             >
               Attendance
             </button>

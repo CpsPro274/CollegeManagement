@@ -75,7 +75,10 @@ export function BarChart({ title, items = [], max = 100, threshold }) {
           return (
             <div key={i} className="bar-row">
               <div className="bar-meta">
-                <span className="bar-lbl">{item.label}</span>
+                <span className="bar-lbl" style={{ display: "inline-flex", alignItems: "center", gap: "8px", flexWrap: "wrap" }}>
+                  <span>{item.label}</span>
+                  {item.badge}
+                </span>
                 <strong className="bar-val">{item.displayValue ?? `${item.value}%`}</strong>
               </div>
               <div className="bar-track">

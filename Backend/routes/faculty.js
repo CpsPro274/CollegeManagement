@@ -156,42 +156,668 @@ async function findActiveOwnedAllocation(
   return { allocation, offering };
 }
 
+async function getActiveTeacherAllocations(teacherId) {
+  const allocations = await SubjectAllocation.find({
+    teacherId,
+    isDeleted: { $ne: true },
+  })
+    .populate(PROG_HIERARCHY_POPULATE)
+    .populate({
+      path: "subjectId",
+      match: { isDeleted: { $ne: true } },
+      select: "subjectCode syllabusYear name hasTheory hasLab",
+    })
+    .sort({ academicYear: -1, semester: 1, division: 1, type: 1 });
+
+  const offerings = await SubjectOffering.find({
+    subjectId: { $in: allocations.map((a) => a.subjectId?._id).filter(Boolean) },
+    isDeleted: { $ne: true },
+  }).lean();
+
+  const offeringMap = new Map();
+  for (const off of offerings) {
+    const key = `${off.subjectId}:${off.programmeId}:${off.academicYear}:${off.semester}`;
+    offeringMap.set(key, off);
+  }
+
+  const active = [];
+  for (const alloc of allocations) {
+    if (!alloc.programmeId || !alloc.subjectId || !isHierarchyActive(alloc.programmeId)) {
+      continue;
+    }
+
+    const offKey = `${alloc.subjectId._id}:${alloc.programmeId._id}:${alloc.academicYear}:${alloc.semester}`;
+    const offering = offeringMap.get(offKey);
+    if (!offering || !offering.isActive) continue;
+
+    active.push({ alloc, offering });
+  }
+
+  return active;
+}
+
+async function fetchTeacherDefaulters(teacherObjectId, { subjectId = null } = {}) {
+  const matchStage = { teacherId: teacherObjectId, isDeleted: { $ne: true } };
+  if (subjectId) {
+    matchStage.subjectId = new mongoose.Types.ObjectId(subjectId);
+  }
+
+  return AttendanceSession.aggregate([
+    { $match: matchStage },
+    { $unwind: "$records" },
+    {
+      $group: {
+        _id: {
+          studentId: "$records.studentId",
+          subjectId: "$subjectId",
+          programmeId: "$programmeId",
+          academicYear: "$academicYear",
+          semester: "$semester",
+        },
+        totalHours: { $sum: "$hours" },
+        presentHours: {
+          $sum: { $cond: ["$records.isPresent", "$hours", 0] },
+        },
+      },
+    },
+    { $match: { totalHours: { $gt: 0 } } },
+    {
+      $project: {
+        totalHours: 1,
+        presentHours: 1,
+        percentage: {
+          $round: [
+            { $multiply: [{ $divide: ["$presentHours", "$totalHours"] }, 100] },
+            2,
+          ],
+        },
+      },
+    },
+    { $match: { percentage: { $lt: 75 } } },
+    {
+      $lookup: {
+        from: "users",
+        localField: "_id.studentId",
+        foreignField: "_id",
+        as: "student",
+      },
+    },
+    { $unwind: "$student" },
+    { $match: { "student.isDeleted": { $ne: true } } },
+    {
+      $lookup: {
+        from: "subjects",
+        localField: "_id.subjectId",
+        foreignField: "_id",
+        as: "subject",
+      },
+    },
+    { $unwind: "$subject" },
+    { $match: { "subject.isDeleted": { $ne: true } } },
+    {
+      $lookup: {
+        from: "programmes",
+        localField: "_id.programmeId",
+        foreignField: "_id",
+        as: "programme",
+      },
+    },
+    { $unwind: "$programme" },
+    { $match: { "programme.isDeleted": { $ne: true } } },
+    {
+      $lookup: {
+        from: "colleges",
+        localField: "programme.collegeId",
+        foreignField: "_id",
+        as: "college",
+      },
+    },
+    { $unwind: "$college" },
+    { $match: { "college.isDeleted": { $ne: true } } },
+    {
+      $lookup: {
+        from: "institutions",
+        localField: "college.institutionId",
+        foreignField: "_id",
+        as: "institution",
+      },
+    },
+    { $unwind: "$institution" },
+    { $match: { "institution.isDeleted": { $ne: true } } },
+    {
+      $lookup: {
+        from: "organizations",
+        localField: "institution.organizationId",
+        foreignField: "_id",
+        as: "organization",
+      },
+    },
+    { $unwind: "$organization" },
+    { $match: { "organization.isDeleted": { $ne: true } } },
+    {
+      $project: {
+        _id: 0,
+        studentId: "$_id.studentId",
+        sapId: "$student.sapId",
+        studentName: "$student.name",
+        programmeCode: "$programme.programmeCode",
+        programmeName: "$programme.name",
+        subjectCode: "$subject.subjectCode",
+        subjectName: "$subject.name",
+        semester: "$_id.semester",
+        academicYear: "$_id.academicYear",
+        presentHours: 1,
+        totalHours: 1,
+        percentage: 1,
+      },
+    },
+    {
+      $sort: {
+        percentage: 1,
+        programmeCode: 1,
+        subjectCode: 1,
+        sapId: 1,
+      },
+    },
+  ]);
+}
+
+// GET /api/faculty/dashboard
+router.get("/dashboard", async (req, res) => {
+  try {
+    if (!isValidObjectId(req.user.userId)) {
+      return res.status(400).json({ message: "Invalid user id" });
+    }
+    const teacherId = req.user.userId;
+    const teacherObjectId = new mongoose.Types.ObjectId(teacherId);
+    const now = new Date();
+    const todayDayOfWeek = now.getDay();
+    const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
+    const fortyEightHoursAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
+
+    await notifyEndedQuizzes({ teacherId });
+
+    const [
+      activeAllocations,
+      todaySlots,
+      allDefaulters,
+      upcomingTestDocs,
+      unreadCount,
+      unreadNotificationDocs,
+      subjectHealth,
+      recentSessionDocs,
+      todaySessionDocs,
+      icaDocs,
+      draftTestDocs,
+      recentEditableDocs,
+      activeQuizDocs,
+    ] = await Promise.all([
+      getActiveTeacherAllocations(teacherId),
+      TimetableSlot.find({
+        teacherId,
+        dayOfWeek: todayDayOfWeek,
+        isDeleted: { $ne: true },
+      })
+        .populate("programmeId", "programmeCode name")
+        .populate("subjectId", "subjectCode name")
+        .sort({ startTime: 1 })
+        .lean(),
+      fetchTeacherDefaulters(teacherObjectId),
+      ScheduledTest.find({
+        teacherId,
+        isDeleted: { $ne: true },
+        endTime: { $gte: now },
+      })
+        .populate("subjectId", "subjectCode name")
+        .populate("programmeId", "programmeCode name")
+        .sort({ startTime: 1 })
+        .lean(),
+      Notification.countDocuments({ recipientId: teacherId, isRead: false }),
+      Notification.find({ recipientId: teacherId, isRead: false })
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+      AttendanceSession.aggregate([
+        { $match: { teacherId: teacherObjectId, isDeleted: { $ne: true } } },
+        { $unwind: "$records" },
+        {
+          $group: {
+            _id: "$subjectId",
+            totalHours: { $sum: "$hours" },
+            presentHours: {
+              $sum: { $cond: ["$records.isPresent", "$hours", 0] },
+            },
+          },
+        },
+        { $match: { totalHours: { $gt: 0 } } },
+        {
+          $lookup: {
+            from: "subjects",
+            localField: "_id",
+            foreignField: "_id",
+            as: "subject",
+          },
+        },
+        { $unwind: "$subject" },
+        { $match: { "subject.isDeleted": { $ne: true } } },
+        {
+          $project: {
+            _id: 0,
+            subjectCode: "$subject.subjectCode",
+            subjectName: "$subject.name",
+            presentHours: 1,
+            totalHours: 1,
+            percentage: {
+              $round: [
+                { $multiply: [{ $divide: ["$presentHours", "$totalHours"] }, 100] },
+                2,
+              ],
+            },
+          },
+        },
+        { $sort: { subjectCode: 1 } },
+      ]),
+      AttendanceSession.find({
+        teacherId: teacherObjectId,
+        isDeleted: { $ne: true },
+      })
+        .select("startTime records")
+        .sort({ startTime: -1 })
+        .limit(10)
+        .lean(),
+      AttendanceSession.find({
+        teacherId: teacherObjectId,
+        isDeleted: { $ne: true },
+        startTime: { $gte: startOfToday, $lte: endOfToday },
+      })
+        .select("programmeId subjectId academicYear semester division batch type")
+        .lean(),
+      Ica.find({
+        teacherId: teacherObjectId,
+        isDeleted: { $ne: true },
+      })
+        .select("programmeId subjectId academicYear semester")
+        .lean(),
+      ScheduledTest.find({
+        teacherId,
+        isDeleted: { $ne: true },
+        isOnlineQuiz: true,
+        quizStatus: "draft",
+      })
+        .populate("subjectId", "subjectCode name")
+        .populate("programmeId", "programmeCode name")
+        .sort({ startTime: 1 })
+        .lean(),
+      AttendanceSession.find({
+        teacherId: teacherObjectId,
+        isDeleted: { $ne: true },
+        createdAt: { $gte: fortyEightHoursAgo },
+      })
+        .populate("programmeId", "programmeCode")
+        .populate("subjectId", "subjectCode name")
+        .sort({ createdAt: -1 })
+        .limit(5)
+        .lean(),
+      ScheduledTest.find({
+        teacherId,
+        isDeleted: { $ne: true },
+        isOnlineQuiz: true,
+        quizStatus: { $in: ["published", "closed"] },
+      })
+        .populate("subjectId", "subjectCode name")
+        .populate("programmeId", "programmeCode name")
+        .sort({ startTime: -1 })
+        .limit(5)
+        .lean(),
+    ]);
+
+    const allocations = activeAllocations.map(({ alloc }) => ({
+      id: alloc._id.toString(),
+      programmeId: alloc.programmeId._id.toString(),
+      programmeCode: alloc.programmeId.programmeCode,
+      programmeName: alloc.programmeId.name,
+      subjectId: alloc.subjectId._id.toString(),
+      subjectCode: alloc.subjectId.subjectCode,
+      subjectName: alloc.subjectId.name,
+      academicYear: alloc.academicYear,
+      semester: alloc.semester,
+      division: alloc.division,
+      batch: alloc.batch,
+      type: alloc.type,
+    }));
+
+    const todaySchedule = todaySlots.map((s) => ({
+      id: s._id.toString(),
+      allocationId: s.allocationId ? s.allocationId.toString() : "",
+      programmeId: s.programmeId?._id?.toString() || "",
+      programmeCode: s.programmeId?.programmeCode || "",
+      programmeName: s.programmeId?.name || "",
+      subjectId: s.subjectId?._id?.toString() || "",
+      subjectCode: s.subjectId?.subjectCode || "",
+      subjectName: s.subjectId?.name || "",
+      academicYear: s.academicYear,
+      semester: s.semester,
+      division: s.division,
+      batch: s.batch,
+      type: s.type,
+      startTime: s.startTime,
+      endTime: s.endTime,
+      room: s.room || "",
+    }));
+
+    const defaulters = allDefaulters.slice(0, 10).map((d) => ({
+      studentId: d.studentId,
+      sapId: d.sapId,
+      studentName: d.studentName,
+      programmeCode: d.programmeCode,
+      subjectCode: d.subjectCode,
+      subjectName: d.subjectName,
+      semester: d.semester,
+      academicYear: d.academicYear,
+      presentHours: d.presentHours,
+      totalHours: d.totalHours,
+      percentage: d.percentage,
+    }));
+
+    const validUpcomingTests = upcomingTestDocs.filter((d) => d.subjectId && d.programmeId);
+    const upcomingTests = validUpcomingTests.slice(0, 5).map((d) => ({
+      id: d._id.toString(),
+      programmeCode: d.programmeId.programmeCode,
+      subjectCode: d.subjectId.subjectCode,
+      subjectName: d.subjectId.name,
+      title: d.title,
+      examType: d.examType,
+      startTime: d.startTime,
+      endTime: d.endTime,
+      room: d.room || "",
+      maxMarks: d.maxMarks ?? null,
+      isOnlineQuiz: Boolean(d.isOnlineQuiz),
+      quizStatus: d.quizStatus || "scheduled",
+      durationMinutes: d.durationMinutes ?? null,
+      questionCount: d.questionCount ?? null,
+    }));
+
+    const unreadItems = unreadNotificationDocs.map((n) => ({
+      id: n._id.toString(),
+      type: n.type,
+      title: n.title,
+      message: n.message,
+      scheduledTestId: n.scheduledTestId ? n.scheduledTestId.toString() : null,
+      isRead: Boolean(n.isRead),
+      createdAt: n.createdAt,
+    }));
+
+    const attendanceTrend = recentSessionDocs
+      .slice()
+      .reverse()
+      .map((s) => {
+        const total = Array.isArray(s.records) ? s.records.length : 0;
+        const present = total > 0 ? s.records.filter((r) => r.isPresent).length : 0;
+        const value = total > 0 ? Math.round((present / total) * 10000) / 100 : 0;
+        const label = s.startTime
+          ? new Date(s.startTime).toLocaleDateString("en-US", {
+              month: "short",
+              day: "numeric",
+            })
+          : "";
+        return { label, value };
+      });
+
+    const unmarkedSlotsToday = todaySchedule.filter((slot) => {
+      const hasSession = todaySessionDocs.some(
+        (sess) =>
+          String(sess.programmeId) === slot.programmeId &&
+          String(sess.subjectId) === slot.subjectId &&
+          sess.academicYear === slot.academicYear &&
+          sess.semester === slot.semester &&
+          sess.division === slot.division &&
+          sess.type === slot.type &&
+          ((slot.type === "Theory" && slot.batch === "ALL") ||
+            !slot.batch ||
+            sess.batch === slot.batch)
+      );
+      return !hasSession;
+    });
+
+    const icaKeySet = new Set(
+      icaDocs.map(
+        (doc) => `${doc.programmeId}:${doc.subjectId}:${doc.academicYear}:${doc.semester}`
+      )
+    );
+    const pendingIcaAllocations = allocations.filter(
+      (a) => !icaKeySet.has(`${a.programmeId}:${a.subjectId}:${a.academicYear}:${a.semester}`)
+    );
+
+    const draftTests = draftTestDocs
+      .filter((d) => d.subjectId && d.programmeId)
+      .map((d) => ({
+        id: d._id.toString(),
+        programmeCode: d.programmeId.programmeCode,
+        subjectCode: d.subjectId.subjectCode,
+        subjectName: d.subjectId.name,
+        title: d.title,
+        examType: d.examType,
+        startTime: d.startTime,
+        endTime: d.endTime,
+        room: d.room || "",
+        maxMarks: d.maxMarks ?? null,
+        isOnlineQuiz: Boolean(d.isOnlineQuiz),
+        quizStatus: d.quizStatus || "draft",
+        durationMinutes: d.durationMinutes ?? null,
+        questionCount: d.questionCount ?? null,
+      }));
+
+    const recentEditableSessions = recentEditableDocs.map((s) => {
+      const records = Array.isArray(s.records) ? s.records : [];
+      return {
+        id: s._id.toString(),
+        programmeId: s.programmeId?._id?.toString() || "",
+        programmeCode: s.programmeId?.programmeCode || "",
+        subjectId: s.subjectId?._id?.toString() || "",
+        subjectCode: s.subjectId?.subjectCode || "",
+        subjectName: s.subjectId?.name || "",
+        academicYear: s.academicYear,
+        semester: s.semester,
+        division: s.division,
+        batch: s.batch || null,
+        date: s.startTime ? new Date(s.startTime).toISOString().slice(0, 10) : null,
+        startTime: s.startTime,
+        endTime: s.endTime,
+        hours: s.hours,
+        presentCount: records.filter((r) => r.isPresent).length,
+        totalCount: records.length,
+        createdAt: s.createdAt,
+      };
+    });
+
+    const validActiveQuizzes = activeQuizDocs.filter((q) => q.subjectId && q.programmeId);
+    const activeQuizIds = validActiveQuizzes.map((q) => q._id);
+
+    const uniqueSubjectMap = new Map();
+    for (const a of allocations) {
+      if (!uniqueSubjectMap.has(a.subjectId)) {
+        uniqueSubjectMap.set(a.subjectId, {
+          subjectId: a.subjectId,
+          subjectCode: a.subjectCode,
+          subjectName: a.subjectName,
+        });
+      }
+    }
+    const uniqueSubjectIds = Array.from(uniqueSubjectMap.keys()).map(
+      (id) => new mongoose.Types.ObjectId(id)
+    );
+
+    const [attemptStats, cohortLists, questionBankCounts] = await Promise.all([
+      activeQuizIds.length > 0
+        ? QuizAttempt.aggregate([
+            { $match: { scheduledTestId: { $in: activeQuizIds } } },
+            {
+              $group: {
+                _id: { scheduledTestId: "$scheduledTestId", status: "$status" },
+                count: { $sum: 1 },
+              },
+            },
+          ])
+        : [],
+      Promise.all(
+        validActiveQuizzes.map((q) =>
+          getCohortStudentIds({
+            programmeId: q.programmeId._id,
+            subjectId: q.subjectId._id,
+            academicYear: q.academicYear,
+            semester: q.semester,
+            division: q.division,
+            batch: q.batch,
+          })
+        )
+      ),
+      uniqueSubjectIds.length > 0
+        ? Question.aggregate([
+            {
+              $match: {
+                teacherId: teacherObjectId,
+                subjectId: { $in: uniqueSubjectIds },
+                isDeleted: { $ne: true },
+              },
+            },
+            { $group: { _id: "$subjectId", count: { $sum: 1 } } },
+          ])
+        : [],
+    ]);
+
+    const attemptMap = new Map();
+    for (const row of attemptStats) {
+      const qid = row._id.scheduledTestId.toString();
+      if (!attemptMap.has(qid)) {
+        attemptMap.set(qid, { submittedCount: 0, inProgressCount: 0 });
+      }
+      const entry = attemptMap.get(qid);
+      if (row._id.status === "submitted" || row._id.status === "auto_submitted") {
+        entry.submittedCount += row.count;
+      } else if (row._id.status === "in_progress") {
+        entry.inProgressCount += row.count;
+      }
+    }
+
+    const activeQuizzes = validActiveQuizzes.map((q, idx) => {
+      const qid = q._id.toString();
+      const counts = attemptMap.get(qid) || { submittedCount: 0, inProgressCount: 0 };
+      return {
+        id: qid,
+        title: q.title,
+        subjectCode: q.subjectId.subjectCode,
+        subjectName: q.subjectId.name,
+        programmeCode: q.programmeId.programmeCode,
+        quizStatus: q.quizStatus,
+        startTime: q.startTime,
+        endTime: q.endTime,
+        durationMinutes: q.durationMinutes ?? null,
+        questionCount: q.questionCount ?? null,
+        submittedCount: counts.submittedCount,
+        inProgressCount: counts.inProgressCount,
+        enrolledCount: cohortLists[idx] ? cohortLists[idx].length : 0,
+      };
+    });
+
+    const questionCountMap = new Map(
+      questionBankCounts.map((row) => [row._id.toString(), row.count])
+    );
+    const questionBankBySubject = Array.from(uniqueSubjectMap.values())
+      .map((subj) => ({
+        subjectId: subj.subjectId,
+        subjectCode: subj.subjectCode,
+        subjectName: subj.subjectName,
+        questionCount: questionCountMap.get(subj.subjectId) || 0,
+      }))
+      .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode));
+
+    return res.json({
+      summary: {
+        allocationCount: allocations.length,
+        defaulterCount: allDefaulters.length,
+        todayClassesCount: todaySchedule.length,
+        upcomingTestsCount: validUpcomingTests.length,
+        unreadNotificationsCount: unreadCount,
+      },
+      allocations,
+      todaySchedule,
+      defaulters,
+      upcomingTests,
+      unreadNotifications: {
+        count: unreadCount,
+        items: unreadItems,
+      },
+      subjectHealth,
+      attendanceTrend,
+      pendingQueue: {
+        unmarkedSlotsToday,
+        pendingIcaAllocations,
+        draftTests,
+      },
+      recentEditableSessions,
+      quizAndBankHealth: {
+        activeQuizzes,
+        questionBankBySubject,
+      },
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load faculty dashboard");
+  }
+});
+
+// POST /api/faculty/notify-defaulters
+router.post("/notify-defaulters", async (req, res) => {
+  try {
+    if (!isValidObjectId(req.user.userId)) {
+      return res.status(400).json({ message: "Invalid user id" });
+    }
+    const { subjectId } = req.body || {};
+    if (subjectId !== undefined && subjectId !== null && subjectId !== "" && !isValidObjectId(subjectId)) {
+      return res.status(400).json({ message: "Invalid subjectId" });
+    }
+
+    const teacherObjectId = new mongoose.Types.ObjectId(req.user.userId);
+    const defaulters = await fetchTeacherDefaulters(teacherObjectId, {
+      subjectId: subjectId || null,
+    });
+
+    if (defaulters.length === 0) {
+      return res.json({ sentCount: 0 });
+    }
+
+    const docs = defaulters.map((d) => ({
+      recipientId: d.studentId,
+      senderId: teacherObjectId,
+      type: "TEST_SCHEDULED",
+      title: `Attendance Warning: ${d.subjectCode} (${d.percentage}%)`,
+      message: `Your attendance in ${d.subjectName} (${d.subjectCode}) is ${d.percentage}% (${d.presentHours}/${d.totalHours} hrs), which is below the 75% requirement.`,
+      isRead: false,
+    }));
+
+    await Notification.insertMany(docs);
+
+    const recipientIds = Array.from(
+      new Set(defaulters.map((d) => d.studentId.toString()))
+    );
+    emitToUsers(recipientIds, "notification_update", {
+      type: "DEFAULTER_WARNING",
+      subjectId: subjectId || null,
+    });
+
+    return res.json({ sentCount: docs.length });
+  } catch (err) {
+    return handleError(res, err, "Failed to notify defaulters");
+  }
+});
+
 // GET /api/faculty/allocations
 router.get("/allocations", async (req, res) => {
   try {
-    const allocations = await SubjectAllocation.find({
-      teacherId: req.user.userId,
-      isDeleted: { $ne: true },
-    })
-      .populate(PROG_HIERARCHY_POPULATE)
-      .populate({
-        path: "subjectId",
-        match: { isDeleted: { $ne: true } },
-        select: "subjectCode syllabusYear name hasTheory hasLab",
-      })
-      .sort({ academicYear: -1, semester: 1, division: 1, type: 1 });
-
-    const offerings = await SubjectOffering.find({
-      subjectId: { $in: allocations.map((a) => a.subjectId?._id).filter(Boolean) },
-      isDeleted: { $ne: true },
-    }).lean();
-
-    const offeringMap = new Map();
-    for (const off of offerings) {
-      const key = `${off.subjectId}:${off.programmeId}:${off.academicYear}:${off.semester}`;
-      offeringMap.set(key, off);
-    }
+    const activeAllocations = await getActiveTeacherAllocations(req.user.userId);
 
     const programmeMap = new Map();
-    for (const alloc of allocations) {
-      if (!alloc.programmeId || !alloc.subjectId || !isHierarchyActive(alloc.programmeId)) {
-        continue;
-      }
-
-      const offKey = `${alloc.subjectId._id}:${alloc.programmeId._id}:${alloc.academicYear}:${alloc.semester}`;
-      const offering = offeringMap.get(offKey);
-      if (!offering || !offering.isActive) continue;
-
+    for (const { alloc, offering } of activeAllocations) {
       const progId = alloc.programmeId._id.toString();
       if (!programmeMap.has(progId)) {
         programmeMap.set(progId, {
@@ -501,125 +1127,7 @@ router.get("/defaulters", async (req, res) => {
       return res.status(400).json({ message: "Invalid user id" });
     }
     const teacherObjectId = new mongoose.Types.ObjectId(req.user.userId);
-
-    const defaulters = await AttendanceSession.aggregate([
-      { $match: { teacherId: teacherObjectId, isDeleted: { $ne: true } } },
-      { $unwind: "$records" },
-      {
-        $group: {
-          _id: {
-            studentId: "$records.studentId",
-            subjectId: "$subjectId",
-            programmeId: "$programmeId",
-            academicYear: "$academicYear",
-            semester: "$semester",
-          },
-          totalHours: { $sum: "$hours" },
-          presentHours: {
-            $sum: { $cond: ["$records.isPresent", "$hours", 0] },
-          },
-        },
-      },
-      { $match: { totalHours: { $gt: 0 } } },
-      {
-        $project: {
-          totalHours: 1,
-          presentHours: 1,
-          percentage: {
-            $round: [
-              { $multiply: [{ $divide: ["$presentHours", "$totalHours"] }, 100] },
-              2,
-            ],
-          },
-        },
-      },
-      { $match: { percentage: { $lt: 75 } } },
-      {
-        $lookup: {
-          from: "users",
-          localField: "_id.studentId",
-          foreignField: "_id",
-          as: "student",
-        },
-      },
-      { $unwind: "$student" },
-      { $match: { "student.isDeleted": { $ne: true } } },
-      {
-        $lookup: {
-          from: "subjects",
-          localField: "_id.subjectId",
-          foreignField: "_id",
-          as: "subject",
-        },
-      },
-      { $unwind: "$subject" },
-      { $match: { "subject.isDeleted": { $ne: true } } },
-      {
-        $lookup: {
-          from: "programmes",
-          localField: "_id.programmeId",
-          foreignField: "_id",
-          as: "programme",
-        },
-      },
-      { $unwind: "$programme" },
-      { $match: { "programme.isDeleted": { $ne: true } } },
-      {
-        $lookup: {
-          from: "colleges",
-          localField: "programme.collegeId",
-          foreignField: "_id",
-          as: "college",
-        },
-      },
-      { $unwind: "$college" },
-      { $match: { "college.isDeleted": { $ne: true } } },
-      {
-        $lookup: {
-          from: "institutions",
-          localField: "college.institutionId",
-          foreignField: "_id",
-          as: "institution",
-        },
-      },
-      { $unwind: "$institution" },
-      { $match: { "institution.isDeleted": { $ne: true } } },
-      {
-        $lookup: {
-          from: "organizations",
-          localField: "institution.organizationId",
-          foreignField: "_id",
-          as: "organization",
-        },
-      },
-      { $unwind: "$organization" },
-      { $match: { "organization.isDeleted": { $ne: true } } },
-      {
-        $project: {
-          _id: 0,
-          studentId: "$_id.studentId",
-          sapId: "$student.sapId",
-          studentName: "$student.name",
-          programmeCode: "$programme.programmeCode",
-          programmeName: "$programme.name",
-          subjectCode: "$subject.subjectCode",
-          subjectName: "$subject.name",
-          semester: "$_id.semester",
-          academicYear: "$_id.academicYear",
-          presentHours: 1,
-          totalHours: 1,
-          percentage: 1,
-        },
-      },
-      {
-        $sort: {
-          percentage: 1,
-          programmeCode: 1,
-          subjectCode: 1,
-          sapId: 1,
-        },
-      },
-    ]);
+    const defaulters = await fetchTeacherDefaulters(teacherObjectId);
 
     return res.json({ defaulters });
   } catch (err) {
@@ -811,6 +1319,11 @@ router.post("/ica/bulk", async (req, res) => {
 
     await Ica.bulkWrite(ops);
     logger.audit("faculty.ica.bulk_save", req, { count: ops.length });
+    emitToUsers([req.user.userId, ...Array.from(enrolledIds)], "ica_update", {
+      programmeId: allocation.programmeId._id.toString(),
+      subjectId: allocation.subjectId._id.toString(),
+      examType,
+    });
     return res.json({ message: "ICA marks saved", count: ops.length });
   } catch (err) {
     return handleError(res, err, "Failed to save ICA marks");

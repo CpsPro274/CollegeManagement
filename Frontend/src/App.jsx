@@ -7,10 +7,12 @@ const AdminHierarchy = lazy(() => import("./pages/AdminHierarchy"));
 const AdminPage = lazy(() => import("./pages/AdminPage"));
 const CalendarPage = lazy(() => import("./pages/CalendarPage"));
 const FacultyDashboard = lazy(() => import("./pages/FacultyDashboard"));
+const FacultyHomeDashboard = lazy(() => import("./pages/FacultyHomeDashboard.jsx"));
 const IcaPage = lazy(() => import("./pages/IcaPage"));
 const LoginPage = lazy(() => import("./pages/LoginPage"));
 const ProfilePage = lazy(() => import("./pages/ProfilePage"));
 const StudentDashboard = lazy(() => import("./pages/StudentDashboard"));
+const StudentHomeDashboard = lazy(() => import("./pages/StudentHomeDashboard.jsx"));
 
 const pageFallback = (
   <div className="dashboard-shell">
@@ -267,7 +269,7 @@ function App() {
         token={token}
         onOpenAttendance={(prefill) => {
           setAttendancePrefill(prefill);
-          navigate("/");
+          navigate("/attendance");
         }}
       />
     );
@@ -291,10 +293,18 @@ function App() {
         programmesOnly={isProgrammesPage}
       />
     );
-  } else if (
-    user.role === "faculty" &&
-    (effectivePath === "/" || effectivePath === "/attendance")
-  ) {
+  } else if (user.role === "faculty" && effectivePath === "/") {
+    content = (
+      <FacultyHomeDashboard
+        user={user}
+        onNavigate={navigate}
+        onOpenAttendance={(prefill) => {
+          setAttendancePrefill(prefill);
+          navigate("/attendance");
+        }}
+      />
+    );
+  } else if (user.role === "faculty" && effectivePath === "/attendance") {
     content = (
       <FacultyDashboard
         token={token}
@@ -302,10 +312,9 @@ function App() {
         onConsumePrefill={() => setAttendancePrefill(null)}
       />
     );
-  } else if (
-    user.role === "student" &&
-    (effectivePath === "/" || effectivePath === "/attendance")
-  ) {
+  } else if (user.role === "student" && effectivePath === "/") {
+    content = <StudentHomeDashboard user={user} onNavigate={navigate} />;
+  } else if (user.role === "student" && effectivePath === "/attendance") {
     content = <StudentDashboard user={user} token={token} />;
   } else {
     content = (
