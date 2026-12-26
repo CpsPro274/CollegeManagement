@@ -8,6 +8,7 @@ const {
 } = require("../models");
 const { sendTestNotificationEmail } = require("./mailer");
 const { emitToUsers } = require("./sseBus");
+const { logger } = require("./logger");
 
 /**
  * Returns active student ObjectId strings enrolled in the ScheduledTest's Target Cohort.
@@ -192,8 +193,18 @@ async function notifyEndedQuizzes({ teacherId = null } = {}) {
         }
         return null;
       })
-      .catch(() => {});
+      .catch((err) => {
+        logger.error("Failed to send quiz-ended email to teacher", {
+          testId: claimed._id.toString(),
+          teacherId: teacherIdStr,
+          error: err,
+        });
+      });
 
+    logger.info("Quiz-ended notification created", {
+      testId: claimed._id.toString(),
+      teacherId: teacherIdStr,
+    });
     notified += 1;
   }
 

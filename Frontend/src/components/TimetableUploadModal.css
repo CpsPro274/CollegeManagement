@@ -12,12 +12,12 @@
   width: min(920px, 100%);
   max-height: 92vh;
   overflow-y: auto;
-  border-radius: 16px;
-  background: var(--bg-card, #fff);
-  border: 1px solid var(--border, #e2e8f0);
-  color: var(--text-primary, #0f172a);
-  padding: 22px;
-  box-shadow: 0 22px 52px rgba(15, 23, 42, 0.25);
+  border-radius: 12px;
+  background: var(--bg-card, #ffffff);
+  border: 1px solid var(--border, #d5dbe0);
+  color: var(--text-primary, #223548);
+  padding: 32px;
+  box-shadow: none;
 }
 
 .tt-head {
@@ -27,7 +27,7 @@
   gap: 12px;
   padding-bottom: 12px;
   margin-bottom: 16px;
-  border-bottom: 1px solid var(--border, #e2e8f0);
+  border-bottom: 1px solid var(--border, var(--border, #d5dbe0));
 }
 
 .tt-head h2 {
@@ -38,16 +38,16 @@
 .tt-sub {
   margin: 4px 0 0;
   font-size: 12.5px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted, #475e75));
 }
 
 .tt-close {
   width: 30px;
   height: 30px;
   border-radius: 8px;
-  border: 1px solid var(--border, #e2e8f0);
+  border: 1px solid var(--border, var(--border, #d5dbe0));
   background: transparent;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted, #475e75));
   font-size: 18px;
   line-height: 1;
   cursor: pointer;
@@ -81,8 +81,8 @@
   height: 34px;
   padding: 0 10px;
   border-radius: 8px;
-  border: 1px solid var(--border, #cbd5e1);
-  background: var(--bg-input, #f8fafc);
+  border: 1px solid var(--border, var(--border, #d5dbe0));
+  background: var(--bg-input, var(--bg-chrome, #f5f6f7));
   color: var(--text-primary, #0f172a);
   font-size: 12.5px;
 }
@@ -91,7 +91,7 @@
   height: 34px;
   padding: 0 12px;
   border-radius: 8px;
-  border: 1px solid var(--border, #cbd5e1);
+  border: 1px solid var(--border, var(--border, #d5dbe0));
   background: var(--bg-card, #fff);
   color: var(--text-primary, #0f172a);
   font-size: 12.5px;
@@ -103,9 +103,9 @@
 }
 
 .tt-btn.primary {
-  background: #2563eb;
-  border-color: #2563eb;
-  color: #fff;
+  background: var(--accent, #0057d2);
+  border-color: var(--accent, #0057d2);
+  color: var(--on-accent, #ffffff);
 }
 
 .tt-btn.danger {
@@ -158,7 +158,7 @@
 .tt-table-wrap {
   max-height: 340px;
   overflow: auto;
-  border: 1px solid var(--border, #e2e8f0);
+  border: 1px solid var(--border, var(--border, #d5dbe0));
   border-radius: 10px;
   -webkit-overflow-scrolling: touch;
 }
@@ -172,7 +172,7 @@
 .tt-table th,
 .tt-table td {
   padding: 8px 10px;
-  border-bottom: 1px solid var(--border, #e2e8f0);
+  border-bottom: 1px solid var(--border, var(--border, #d5dbe0));
   text-align: left;
   white-space: nowrap;
 }
@@ -180,35 +180,35 @@
 .tt-table th {
   position: sticky;
   top: 0;
-  background: var(--bg-subtle, #f8fafc);
+  background: var(--bg-subtle, var(--bg-chrome, #f5f6f7));
   font-size: 11px;
   text-transform: uppercase;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted, #475e75));
 }
 
 .tt-pill {
   display: inline-block;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: 4px;
   font-size: 11px;
-  font-weight: 700;
+  font-weight: 500;
 }
 
 .tt-pill.theory {
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: var(--accent-soft, #ebf8ff);
+  color: var(--accent-hover, #0040b0);
 }
 
 .tt-pill.lab {
-  background: #f5f3ff;
-  color: #6d28d9;
+  background: var(--bg-lavender, #f7f4ff);
+  color: #4338ca;
 }
 
 .tt-empty {
   padding: 24px;
   text-align: center;
   font-size: 13px;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted, var(--text-muted, #475e75));
 }
 
 @media (max-width: 640px) {

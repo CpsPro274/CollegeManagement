@@ -12,6 +12,7 @@ const {
   TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
+const { logger } = require("../utils/logger");
 const {
   getCohortStudentIds,
   findMatchingAttendanceSession,
@@ -36,6 +37,12 @@ const PROG_HIERARCHY_POPULATE = {
 
 function requireStudent(req, res, next) {
   if (!req.user || req.user.role !== "student") {
+    logger.warn("Student access denied", {
+      requestId: req.requestId,
+      userId: req.user?.userId,
+      role: req.user?.role,
+      path: req.originalUrl,
+    });
     return res.status(403).json({ message: "Student access required" });
   }
   return next();
@@ -47,7 +54,7 @@ function handleError(res, err, fallbackMsg) {
   if (err?.name === "ValidationError" || err?.name === "CastError") {
     return res.status(400).json({ message: err.message });
   }
-  console.error(fallbackMsg, err);
+  logger.error(fallbackMsg, { error: err });
   return res.status(500).json({ message: fallbackMsg });
 }
 
@@ -605,6 +612,11 @@ router.post("/scheduled-tests/:id/start", async (req, res) => {
       marks: q.marks || 1,
     }));
 
+    logger.audit("student.quiz.start", req, {
+      testId: test._id.toString(),
+      attemptId: attempt._id.toString(),
+      questionCount: sanitizedQuestions.length,
+    });
     return res.json({
       attemptId: attempt._id.toString(),
       startedAt: attempt.startedAt,
@@ -666,6 +678,15 @@ router.post("/scheduled-tests/:id/submit", async (req, res) => {
       : null;
 
     await attempt.save();
+
+    logger.audit("student.quiz.submit", req, {
+      testId: test._id.toString(),
+      attemptId: attempt._id.toString(),
+      status: attempt.status,
+      violationReason: attempt.violationReason,
+      rawScore: attempt.rawScore,
+      maxScore: attempt.maxScore,
+    });
 
     return res.json({
       status: attempt.status,

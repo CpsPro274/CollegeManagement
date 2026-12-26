@@ -17,6 +17,7 @@ const {
 const { requireAuth } = require("../middleware/auth");
 const { sendTestNotificationEmail } = require("../utils/mailer");
 const { emitToUsers } = require("../utils/sseBus");
+const { logger } = require("../utils/logger");
 const {
   getCohortStudentIds,
   findMatchingAttendanceSession,
@@ -45,6 +46,12 @@ const PROG_HIERARCHY_POPULATE = {
 
 function requireFaculty(req, res, next) {
   if (!req.user || req.user.role !== "faculty") {
+    logger.warn("Faculty access denied", {
+      requestId: req.requestId,
+      userId: req.user?.userId,
+      role: req.user?.role,
+      path: req.originalUrl,
+    });
     return res.status(403).json({ message: "Faculty access required" });
   }
   return next();
@@ -65,7 +72,7 @@ function handleError(res, err, fallbackMsg) {
   if (err?.name === "ValidationError" || err?.name === "CastError") {
     return res.status(400).json({ message: err.message });
   }
-  console.error(fallbackMsg, err);
+  logger.error(fallbackMsg, { error: err });
   return res.status(500).json({ message: fallbackMsg });
 }
 
@@ -312,20 +319,34 @@ router.post("/attendance", async (req, res) => {
       return res.status(400).json({ message: "endTime must be after startTime" });
     }
 
-    if (start < new Date(offering.semesterStartDate) || end > new Date(offering.semesterEndDate)) {
-      const fmt = (d) =>
-        new Date(d).toLocaleString("en-IN", {
-          day: "2-digit",
-          month: "short",
-          year: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-          hour12: true,
-        });
+    const ATTENDANCE_GRACE_MS = 2 * 24 * 60 * 60 * 1000;
+    const semStart = new Date(offering.semesterStartDate);
+    const semEnd = new Date(offering.semesterEndDate);
+    const semEndWithGrace = new Date(semEnd.getTime() + ATTENDANCE_GRACE_MS);
+
+    const fmt = (d) =>
+      new Date(d).toLocaleString("en-IN", {
+        day: "2-digit",
+        month: "short",
+        year: "numeric",
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: true,
+      });
+
+    if (Date.now() > semEndWithGrace.getTime()) {
+      return res.status(400).json({
+        message: `Attendance marking window closed on ${fmt(
+          semEndWithGrace
+        )} (2-day grace after semester end)`,
+      });
+    }
+
+    if (start < semStart || end > semEnd) {
       return res.status(400).json({
         message: `Lecture date/time must be within the semester window (${fmt(
-          offering.semesterStartDate
-        )} – ${fmt(offering.semesterEndDate)})`,
+          semStart
+        )} – ${fmt(semEnd)})`,
       });
     }
 
@@ -397,6 +418,11 @@ router.post("/attendance", async (req, res) => {
       records: normalizedRecords,
     });
 
+    logger.audit("faculty.attendance.mark", req, {
+      sessionId: String(session._id),
+      allocationId: String(allocationId),
+      studentCount: normalizedRecords.length,
+    });
     return res.status(201).json({ session });
   } catch (err) {
     if (err?.code === 11000) {
@@ -457,6 +483,11 @@ router.patch("/attendance/:sessionId/student", async (req, res) => {
       .populate("records.studentId", "sapId name")
       .populate("markedBy", "name");
 
+    logger.audit("faculty.attendance.update_student", req, {
+      sessionId,
+      studentId: String(studentId),
+      isPresent,
+    });
     return res.json({ session: updated });
   } catch (err) {
     return handleError(res, err, "Failed to update student attendance");
@@ -779,6 +810,7 @@ router.post("/ica/bulk", async (req, res) => {
     }
 
     await Ica.bulkWrite(ops);
+    logger.audit("faculty.ica.bulk_save", req, { count: ops.length });
     return res.json({ message: "ICA marks saved", count: ops.length });
   } catch (err) {
     return handleError(res, err, "Failed to save ICA marks");
@@ -943,6 +975,10 @@ router.post("/question-bank", async (req, res) => {
       topic: topic ? String(topic).trim() : null,
     });
 
+    logger.audit("faculty.question_bank.create", req, {
+      questionId: doc._id.toString(),
+      subjectId: String(subjectId),
+    });
     return res.status(201).json({
       id: doc._id.toString(),
       message: "Question added to Question Bank",
@@ -990,6 +1026,10 @@ router.post("/question-bank/bulk", async (req, res) => {
     }
 
     await Question.insertMany(docs);
+    logger.audit("faculty.question_bank.bulk_upload", req, {
+      subjectId: String(subjectId),
+      insertedCount: docs.length,
+    });
     return res.status(201).json({
       insertedCount: docs.length,
       message: `${docs.length} question(s) uploaded to Question Bank`,
@@ -1015,6 +1055,7 @@ router.delete("/question-bank/:id", async (req, res) => {
     }
     q.isDeleted = true;
     await q.save();
+    logger.audit("faculty.question_bank.delete", req, { questionId: req.params.id });
     return res.json({ message: "Question removed from Question Bank" });
   } catch (err) {
     return handleError(res, err, "Failed to delete question");
@@ -1160,7 +1201,9 @@ router.post("/scheduled-tests", async (req, res) => {
     let drawnQuestions = [];
     let computedMaxMarks =
       maxMarks !== undefined && maxMarks !== "" && maxMarks !== null ? Number(maxMarks) : null;
-    const onlineQuizFlag = Boolean(isOnlineQuiz);
+    const onlineQuizFlag =
+      examType === "Online" ? true : examType === "Offline" ? false : Boolean(isOnlineQuiz);
+    const resolvedExamType = examType || (onlineQuizFlag ? "Online" : "Offline");
 
     if (onlineQuizFlag) {
       const qCount = Number(questionCount);
@@ -1205,7 +1248,7 @@ router.post("/scheduled-tests", async (req, res) => {
       division: normDiv,
       batch: normBatch,
       title: String(title).trim(),
-      examType: examType || "Test1",
+      examType: resolvedExamType,
       startTime: start,
       endTime: end,
       room: room ? String(room).trim() : null,
@@ -1213,8 +1256,7 @@ router.post("/scheduled-tests", async (req, res) => {
       instructions: instructions ? String(instructions).trim() : null,
       isOnlineQuiz: onlineQuizFlag,
       quizStatus: "scheduled",
-      durationMinutes:
-        onlineQuizFlag && durationMinutes ? Number(durationMinutes) : null,
+      durationMinutes: durationMinutes ? Number(durationMinutes) : null,
       questionCount: onlineQuizFlag ? drawnQuestions.length : null,
       quizQuestions: drawnQuestions,
     });
@@ -1227,6 +1269,11 @@ router.post("/scheduled-tests", async (req, res) => {
       type: "TEST_SCHEDULED",
     });
 
+    logger.audit("faculty.scheduled_test.create", req, {
+      testId: created._id.toString(),
+      isOnlineQuiz: Boolean(created.isOnlineQuiz),
+      notifiedCount,
+    });
     return res.status(201).json({
       id: created._id.toString(),
       notifiedCount,
@@ -1252,7 +1299,7 @@ router.patch("/scheduled-tests/:id", async (req, res) => {
       return res.status(404).json({ message: "Scheduled test not found" });
     }
 
-    const { title, examType, startTime, endTime, room, maxMarks, instructions } = req.body || {};
+    const { title, examType, startTime, endTime, room, maxMarks, instructions, durationMinutes } = req.body || {};
     const nextStart = startTime !== undefined ? new Date(startTime) : existing.startTime;
     const nextEnd = endTime !== undefined ? new Date(endTime) : existing.endTime;
 
@@ -1300,6 +1347,9 @@ router.patch("/scheduled-tests/:id", async (req, res) => {
     if (instructions !== undefined) {
       existing.instructions = instructions ? String(instructions).trim() : null;
     }
+    if (durationMinutes !== undefined) {
+      existing.durationMinutes = durationMinutes ? Number(durationMinutes) : null;
+    }
 
     await existing.save();
 
@@ -1311,6 +1361,10 @@ router.patch("/scheduled-tests/:id", async (req, res) => {
       type: "TEST_RESCHEDULED",
     });
 
+    logger.audit("faculty.scheduled_test.update", req, {
+      testId: existing._id.toString(),
+      notifiedCount,
+    });
     return res.json({
       message: `Test updated and ${notifiedCount} student(s) notified`,
     });
@@ -1346,6 +1400,10 @@ router.delete("/scheduled-tests/:id", async (req, res) => {
       type: "TEST_CANCELLED",
     });
 
+    logger.audit("faculty.scheduled_test.cancel", req, {
+      testId: existing._id.toString(),
+      notifiedCount,
+    });
     return res.json({
       message: `Test cancelled and ${notifiedCount} student(s) notified`,
     });
@@ -1399,6 +1457,10 @@ router.post("/scheduled-tests/:id/publish", async (req, res) => {
       type: "QUIZ_PUBLISHED",
     });
 
+    logger.audit("faculty.scheduled_test.publish", req, {
+      testId: test._id.toString(),
+      notifiedCount,
+    });
     return res.json({
       message: `Quiz published and ${notifiedCount} student(s) notified`,
       publishedAt: test.publishedAt,
@@ -1644,6 +1706,13 @@ router.post("/scheduled-tests/:id/attendance", async (req, res) => {
       teacherId: req.user.userId,
     });
 
+    logger.audit("faculty.scheduled_test.attendance_sync", req, {
+      testId: test._id.toString(),
+      attendanceSessionId: sessionDoc._id.toString(),
+      presentCount: presentSet.size,
+      totalCount: cohortIds.length,
+      icaSynced,
+    });
     return res.json({
       attendanceSessionId: sessionDoc._id.toString(),
       icaSynced,

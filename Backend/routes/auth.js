@@ -5,6 +5,7 @@ const jwt = require("jsonwebtoken");
 const { User, StudentAcademicRecord } = require("../models");
 const { requireAuth, JWT_SECRET } = require("../middleware/auth");
 const mailer = require("../utils/mailer");
+const { logger } = require("../utils/logger");
 
 const { sendOtpEmail } = mailer;
 
@@ -124,6 +125,7 @@ router.post("/login", async (req, res) => {
         return res.status(400).json({ message: "Invalid captcha. Please try again." });
       }
       if (consumedCaptchas.has(captchaPayload.jti)) {
+        logger.warn("Login blocked: captcha replay", { requestId: req.requestId, sapId });
         return res.status(400).json({ message: "Captcha already used. Please refresh and try again." });
       }
       // Consume nonce immediately on verification so one token allows only one attempt
@@ -132,9 +134,11 @@ router.post("/login", async (req, res) => {
 
       const answerHash = sha256(String(captchaAnswer).trim().toUpperCase());
       if (!safeHashEqual(answerHash, captchaPayload.answerHash)) {
+        logger.warn("Login failed: invalid captcha answer", { requestId: req.requestId, sapId });
         return res.status(400).json({ message: "Invalid captcha. Please try again." });
       }
     } catch {
+      logger.warn("Login failed: expired or invalid captcha", { requestId: req.requestId, sapId });
       return res.status(400).json({ message: "Captcha expired. Please refresh and try again." });
     }
 
@@ -160,16 +164,26 @@ router.post("/login", async (req, res) => {
       .populate("collegeId", "collegeCode name");
 
     if (!user) {
-      
+      logger.warn("Login failed: unknown SAP ID", { requestId: req.requestId, sapId: String(sapId).trim() });
       return res.status(401).json({ message: "Invalid SAP ID or password" });
     }
 
     if (!user.isActive) {
+      logger.warn("Login blocked: deactivated account", {
+        requestId: req.requestId,
+        userId: String(user._id),
+        sapId: user.sapId,
+      });
       return res.status(403).json({ message: "Account is deactivated. Contact admin." });
     }
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
     if (!isMatch) {
+      logger.warn("Login failed: wrong password", {
+        requestId: req.requestId,
+        userId: String(user._id),
+        sapId: user.sapId,
+      });
       return res.status(401).json({ message: "Invalid SAP ID or password" });
     }
 
@@ -187,9 +201,15 @@ router.post("/login", async (req, res) => {
       { expiresIn: "7d" }
     );
 
+    logger.audit("auth.login", req, {
+      userId: String(user._id),
+      sapId: user.sapId,
+      role: user.role,
+      adminType: user.adminType || null,
+    });
     return res.json({ token, user: formatUser(user) });
   } catch (err) {
-    console.error("Login error:", err);
+    logger.error("Login error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
   }
 });
@@ -232,13 +252,18 @@ router.post("/forgot-password", async (req, res) => {
     await user.save();
 
     const mailResult = await sendOtpEmail(normalizedEmail, otp);
+    logger.audit("auth.forgot_password_otp_sent", req, {
+      userId: String(user._id),
+      sapId: user.sapId,
+      sentVia: mailResult.sentVia,
+    });
 
     return res.json({
       ...genericResponse,
       ...(isDevOtpAllowed() && mailResult.devOtp ? { devOtp: mailResult.devOtp } : {}),
     });
   } catch (err) {
-    console.error("Forgot password error:", err);
+    logger.error("Forgot password error", { requestId: req.requestId, error: err });
     const status = err?.statusCode === 503 ? 503 : 500;
     return res.status(status).json({
       message: status === 503 ? "Email service is temporarily unavailable" : "Failed to send OTP",
@@ -291,9 +316,18 @@ router.post("/verify-otp", async (req, res) => {
         user.resetOtpAttempts = 0;
         user.resetOtpVerified = false;
         await user.save();
+        logger.warn("OTP verification locked out (max attempts)", {
+          requestId: req.requestId,
+          userId: String(user._id),
+        });
         return res.status(429).json({ message: "Too many invalid OTP attempts. Please request a new OTP." });
       }
       await user.save();
+      logger.warn("OTP verification failed", {
+        requestId: req.requestId,
+        userId: String(user._id),
+        attempts: user.resetOtpAttempts,
+      });
       return res.status(400).json({ message: "Invalid OTP. Please try again." });
     }
 
@@ -306,13 +340,14 @@ router.post("/verify-otp", async (req, res) => {
     user.resetTokenExpiresAt = new Date(Date.now() + RESET_TOKEN_TTL_MS);
     await user.save();
 
+    logger.audit("auth.otp_verified", req, { userId: String(user._id), sapId: user.sapId });
     return res.json({
       message: "OTP verified successfully",
       resetToken,
       expiresInSeconds: Math.floor(RESET_TOKEN_TTL_MS / 1000),
     });
   } catch (err) {
-    console.error("Verify OTP error:", err);
+    logger.error("Verify OTP error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
   }
 });
@@ -379,9 +414,10 @@ router.post("/reset-password", async (req, res) => {
     user.tokenVersion = (user.tokenVersion || 0) + 1;
     await user.save();
 
+    logger.audit("auth.password_reset", req, { userId: String(user._id), sapId: user.sapId });
     return res.json({ message: "Password updated successfully. You can now log in." });
   } catch (err) {
-    console.error("Reset password error:", err);
+    logger.error("Reset password error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
   }
 });
@@ -401,7 +437,7 @@ router.get("/me", requireAuth, async (req, res) => {
 
     return res.json({ user: formatUser(user) });
   } catch (err) {
-    console.error("Auth check error:", err);
+    logger.error("Auth check error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
   }
 });
@@ -443,7 +479,7 @@ router.get("/profile", requireAuth, async (req, res) => {
         : null,
     });
   } catch (err) {
-    console.error("Profile fetch error:", err);
+    logger.error("Profile fetch error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Failed to load profile" });
   }
 });

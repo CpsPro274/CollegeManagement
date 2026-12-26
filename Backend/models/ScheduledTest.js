@@ -69,8 +69,8 @@ const scheduledTestSchema = new mongoose.Schema(
     },
     examType: {
       type: String,
-      enum: ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz", "Other"],
-      default: "Test1",
+      enum: ["Online", "Offline", "Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz", "Other"],
+      default: "Offline",
     },
     startTime: {
       type: Date,

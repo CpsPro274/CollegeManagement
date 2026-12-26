@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
 import SvkmLogo from "./SvkmLogo";
 import { subscribeToEvents } from "../utils/sse";
+import { getUserLevelMeta } from "../utils/userLevel";
 import "./AppShell.css";
 
 function formatNotifTime(dateStr) {
@@ -30,9 +31,22 @@ function AppShell({
   currentPath,
   onNavigate,
   homePath = "/",
+  user,
   userRole,
   token,
 }) {
+  const effectiveRole = user?.role || userRole;
+  const isSuperAdmin =
+    effectiveRole === "admin" && (user?.adminType || "super_admin") === "super_admin";
+  const levelMeta = getUserLevelMeta(user || { role: effectiveRole });
+  const levelTooltip = [
+    user?.name,
+    user?.sapId ? `SAP ${user.sapId}` : "",
+    levelMeta.label,
+    user?.designation,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const isAttendance =
     currentPath === "/" ||
     currentPath === "/attendance" ||
@@ -195,14 +209,16 @@ function AppShell({
                 >
                   Hierarchy
                 </button>
-                <button
-                  type="button"
-                  className={`topbar-nav-btn ${isProgrammes ? "active" : ""}`}
-                  aria-current={isProgrammes ? "page" : undefined}
-                  onClick={() => onNavigate("/admin/program")}
-                >
-                  Programmes
-                </button>
+                {!isSuperAdmin && (
+                  <button
+                    type="button"
+                    className={`topbar-nav-btn ${isProgrammes ? "active" : ""}`}
+                    aria-current={isProgrammes ? "page" : undefined}
+                    onClick={() => onNavigate("/admin/program")}
+                  >
+                    Programmes
+                  </button>
+                )}
               </>
             )}
           </nav>
@@ -283,6 +299,17 @@ function AppShell({
               )}
             </div>
           )}
+          <button
+            type="button"
+            className={`topbar-user-chip ${isProfile ? "active" : ""}`}
+            onClick={() => onNavigate("/profile")}
+            title={levelTooltip || levelMeta.label}
+            aria-label={`Account level: ${levelMeta.label}${user?.name ? `, ${user.name}` : ""}. Open profile`}
+            data-user-level={levelMeta.key}
+          >
+            {user?.name && <span className="topbar-user-name">{user.name}</span>}
+            <span className={`user-level-tag tone-${levelMeta.tone}`}>{levelMeta.label}</span>
+          </button>
           <button
             type="button"
             className={`topbar-nav-btn ${isProfile ? "active" : ""}`}

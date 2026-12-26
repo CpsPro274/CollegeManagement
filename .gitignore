@@ -6,8 +6,8 @@ node_modules/
 .env.*
 !.env.example
 
-# Local credentials reference
-LOGIN_CREDENTIALS.md
+# Markdown files
+*.md
 
 # Build outputs
 dist/
@@ -21,16 +21,36 @@ npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 pnpm-debug.log*
+lerna-debug.log*
 
-# Coverage & temp
+# Coverage, caches & temp
 coverage/
 .nyc_output/
 *.local
+.vite/
+.eslintcache
+.cache/
+*.tsbuildinfo
+tmp/
+temp/
+*.tmp
+*.bak
+
+# QA & browser automation artifacts
+.playwright-mcp/
+qa_report/
+playwright-report/
+test-results/
 
 # OS & Editor
 .DS_Store
 Thumbs.db
+desktop.ini
 .idea/
 .vscode/*
 !.vscode/extensions.json
 *.sw?
+*.suo
+*.ntvs*
+*.njsproj
+*.sln

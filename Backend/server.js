@@ -40,10 +40,10 @@ const configuredOrigins = (
 const defaultDevOrigins =
   process.env.NODE_ENV === "production"
     ? []
-    : ["http://localhost:5173", "http://127.0.0.1:5173", "http://10.200.129.132:5173"];
+    : ["http://localhost:5173", "http://127.0.0.1:5173", "http://10.200.129.87:5173" ,"http://10.200.129.132:5173"];
 
 
-console.log("Configured CORS origins:", configuredOrigins.length);
+logger.info("Configured CORS origins", { count: configuredOrigins.length });
 const allowedOrigins = new Set(
   defaultDevOrigins
 );
@@ -83,6 +83,13 @@ function createRateLimiter({ windowMs, max }) {
     if (entry.count > max) {
       const retryAfterSec = Math.max(1, Math.ceil((entry.resetAt - now) / 1000));
       res.setHeader("Retry-After", String(retryAfterSec));
+      logger.warn("Rate limit exceeded", {
+        requestId: req.requestId,
+        method: req.method,
+        path: req.originalUrl,
+        ip: key,
+        retryAfterSec,
+      });
       return res.status(429).json({ message: "Too many requests. Please try again later." });
     }
     return next();
@@ -110,19 +117,39 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/events", eventsRoutes);
 
 // JSON 404 catch-all for unknown /api routes (Express 5 safe)
-app.use("/api", (_req, res) => {
+app.use("/api", (req, res) => {
+  logger.warn("API route not found", {
+    requestId: req.requestId,
+    method: req.method,
+    path: req.originalUrl,
+  });
   return res.status(404).json({ message: "API route not found" });
 });
 
 // Centralized JSON error handler (handles malformed JSON, payload limits, CORS, etc.)
 app.use((err, req, res, _next) => {
   if (err && err.type === "entity.parse.failed") {
+    logger.warn("Malformed JSON in request body", {
+      requestId: req?.requestId,
+      method: req?.method,
+      path: req?.originalUrl,
+    });
     return res.status(400).json({ message: "Malformed JSON in request body" });
   }
   if (err && err.type === "entity.too.large") {
+    logger.warn("Request payload too large", {
+      requestId: req?.requestId,
+      method: req?.method,
+      path: req?.originalUrl,
+    });
     return res.status(413).json({ message: "Request payload too large" });
   }
   if (err && err.message === "CORS origin not allowed") {
+    logger.warn("Blocked request from disallowed CORS origin", {
+      requestId: req?.requestId,
+      origin: req?.headers?.origin,
+      path: req?.originalUrl,
+    });
     return res.status(403).json({ message: "Origin not allowed by CORS" });
   }
   logger.error("Unhandled server error", {
@@ -132,6 +159,26 @@ app.use((err, req, res, _next) => {
     error: err,
   });
   return res.status(err?.statusCode || 500).json({ message: "Internal server error" });
+});
+
+mongoose.connection.on("disconnected", () => {
+  logger.warn("Disconnected from SVKM MongoDB");
+});
+mongoose.connection.on("reconnected", () => {
+  logger.info("Reconnected to SVKM MongoDB");
+});
+mongoose.connection.on("error", (err) => {
+  logger.error("MongoDB connection error", { error: err });
+});
+
+process.on("unhandledRejection", (reason) => {
+  logger.error("Unhandled promise rejection", {
+    error: reason instanceof Error ? reason : { message: String(reason) },
+  });
+});
+process.on("uncaughtException", (err) => {
+  logger.error("Uncaught exception", { error: err });
+  process.exit(1);
 });
 
 async function start() {
@@ -146,16 +193,31 @@ async function start() {
   logger.info("Connected to SVKM MongoDB");
 
   const runQuizEndCheck = () => {
-    notifyEndedQuizzes().catch((err) => {
-      logger.error("Failed to process ended quiz notifications", { error: err });
-    });
+    notifyEndedQuizzes()
+      .then((count) => {
+        if (count > 0) {
+          logger.info("Processed ended quiz notifications", { notifiedCount: count });
+        }
+      })
+      .catch((err) => {
+        logger.error("Failed to process ended quiz notifications", { error: err });
+      });
   };
   runQuizEndCheck();
   setInterval(runQuizEndCheck, 30 * 1000).unref();
 
-  app.listen(PORT, () => {
+  const server = app.listen(PORT, () => {
     logger.info(`Server running on http://localhost:${PORT}`);
   });
+
+  const shutdown = (signal) => {
+    logger.info(`Received ${signal}, shutting down server`);
+    server.close(() => {
+      mongoose.connection.close(false).finally(() => process.exit(0));
+    });
+  };
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
 }
 
 start().catch((err) => {

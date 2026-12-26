@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { getUserLevelMeta } from "../utils/userLevel";
 import "./ProfilePage.css";
 
 function getInitials(name = "") {
@@ -63,6 +64,7 @@ function ProfilePage({ user, token, onBack }) {
 
   const loading = state.loadedToken !== token;
   const { profile, academicRecord, error } = state;
+  const levelMeta = getUserLevelMeta(profile);
 
   return (
     <div className="profile-shell">
@@ -88,8 +90,8 @@ function ProfilePage({ user, token, onBack }) {
                 {getInitials(profile?.name)}
               </div>
               <div>
-                <span className="profile-role-badge">
-                  {profile?.role?.toUpperCase()}
+                <span className="profile-role-badge" data-user-level={levelMeta.key}>
+                  {levelMeta.label.toUpperCase()}
                 </span>
                 <h2>{profile?.name}</h2>
                 {profile?.designation && (

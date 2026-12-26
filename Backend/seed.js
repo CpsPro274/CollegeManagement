@@ -734,10 +734,16 @@ async function seed() {
   const extraDivATheory = csTheoryAllocs.filter(
     (a) => a.division === "A" && !a.subjectId.equals(sShared1._id)
   );
-  for (let idx = 0; idx < extraDivATheory.length && idx < 4; idx += 1) {
+  const nonConflictingDivASlots = [
+    [1, "10:00", "11:00"],
+    [2, "09:00", "10:00"],
+    [3, "13:15", "14:15"],
+    [4, "14:15", "15:15"],
+  ];
+  for (let idx = 0; idx < extraDivATheory.length && idx < nonConflictingDivASlots.length; idx += 1) {
     const al = extraDivATheory[idx];
-    const [st, et] = slotHours[(idx + 1) % slotHours.length];
-    timetableSlots.push(makeSlot(al, (idx % 5) + 1, st, et, `CR-40${idx + 3}`));
+    const [dayOfWeek, st, et] = nonConflictingDivASlots[idx];
+    timetableSlots.push(makeSlot(al, dayOfWeek, st, et, `CR-40${idx + 3}`));
   }
   if (timetableSlots.length > 0) {
     await TimetableSlot.insertMany(timetableSlots);
@@ -766,7 +772,7 @@ async function seed() {
       division: "A",
       batch: null,
       title: "DSA Pop Quiz 1",
-      examType: "Quiz",
+      examType: "Online",
       startTime: pastQuizStart,
       endTime: pastQuizEnd,
       room: "Online",
@@ -795,13 +801,14 @@ async function seed() {
       division: "A",
       batch: null,
       title: "Unit Test 1",
-      examType: "Test1",
+      examType: "Offline",
       startTime: upcomingTest1Start,
       endTime: upcomingTest1End,
       room: "CR-401",
       maxMarks: 20,
       instructions: "Modules 1 to 3. Scientific calculators allowed.",
       isOnlineQuiz: false,
+      durationMinutes: 60,
     },
     {
       programmeId: programmes[0]._id,
@@ -812,7 +819,7 @@ async function seed() {
       division: "A",
       batch: null,
       title: "DSA Practice Quiz 2",
-      examType: "Quiz",
+      examType: "Online",
       startTime: upcomingQuizStart,
       endTime: upcomingQuizEnd,
       room: "Online",

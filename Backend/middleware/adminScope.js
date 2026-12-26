@@ -1,8 +1,15 @@
 const { Institution, College, Programme } = require("../models");
+const { logger } = require("../utils/logger");
 
 async function resolveAdminScope(req, res, next) {
   try {
     if (!req.user || req.user.role !== "admin") {
+      logger.warn("Admin access denied", {
+        requestId: req.requestId,
+        userId: req.user?.userId,
+        role: req.user?.role,
+        path: req.originalUrl,
+      });
       return res.status(403).json({ message: "Admin access required" });
     }
 
@@ -114,9 +121,18 @@ async function resolveAdminScope(req, res, next) {
       return next();
     }
 
+    logger.warn("Unknown adminType blocked", {
+      requestId: req.requestId,
+      userId: req.user?.userId,
+      adminType,
+    });
     return res.status(403).json({ message: "Unknown admin type" });
   } catch (err) {
-    console.error("Admin scope resolution error:", err);
+    logger.error("Admin scope resolution error", {
+      requestId: req.requestId,
+      userId: req.user?.userId,
+      error: err,
+    });
     return res.status(500).json({ message: "Failed to resolve admin scope" });
   }
 }

@@ -1,3 +1,5 @@
+const { logger } = require("./logger");
+
 const clients = new Map();
 
 /**
@@ -10,6 +12,7 @@ function addClient(userId, res) {
   }
   const userStreams = clients.get(key);
   userStreams.add(res);
+  logger.info("SSE client connected", { userId: key, activeStreamsForUser: userStreams.size });
 
   res.write(`event: connected\ndata: ${JSON.stringify({ ok: true })}\n\n`);
 
@@ -27,6 +30,7 @@ function addClient(userId, res) {
     if (userStreams.size === 0) {
       clients.delete(key);
     }
+    logger.info("SSE client disconnected", { userId: key, remainingStreamsForUser: userStreams.size });
   };
 
   res.on("close", cleanup);
@@ -40,6 +44,7 @@ function emitToUsers(userIds, eventName, payload = {}) {
   if (!Array.isArray(userIds) || userIds.length === 0) return;
   const serialized = `event: ${eventName}\ndata: ${JSON.stringify(payload)}\n\n`;
   const uniqueIds = new Set(userIds.map((id) => String(id)));
+  let deliveredStreams = 0;
 
   for (const uid of uniqueIds) {
     const userStreams = clients.get(uid);
@@ -47,11 +52,18 @@ function emitToUsers(userIds, eventName, payload = {}) {
     for (const res of userStreams) {
       try {
         res.write(serialized);
+        deliveredStreams += 1;
       } catch {
         // Ignore broken stream; close/error handler cleans it up
       }
     }
   }
+
+  logger.info("SSE event emitted", {
+    eventName,
+    targetUsers: uniqueIds.size,
+    deliveredStreams,
+  });
 }
 
 module.exports = {

@@ -1,83 +1,119 @@
 # SVKM Academic Portal — Project Reference (`main.md`)
 
 > Living overview of the database, Backend APIs, Frontend UI, scripts, and changelog. Updated whenever anything changes anywhere in the project.
-> **UI Design Rule:** Always refer to `DESIGN.md` (SAP Analysis design language: `#0057d2` primary blue, `#ffffff` canvas, `#f5f6f7` chrome, `#eaecee` band, `#ebf8ff` band-blue, `8px`/`12px` radii) whenever creating or modifying UI components.
+> **UI Design Rule:** Always refer to `DESIGN.md` (SAP Analysis design language: `#0057d2` primary blue, `#0040b0` primary-deep, `#ffffff` canvas, `#f5f6f7` chrome, `#eaecee` band, `#ebf8ff` band-blue, `#f7f4ff` band-lavender, `4px`/`8px`/`12px` radii, flat zero-shadow surfaces, `letter-spacing: 0`) whenever creating or modifying UI components.
 
 ---
 
 ## 1. Project Structure & Stack
-* **Database:** MongoDB (`SVKM` database, 9 collections via Mongoose 9)
-* **Backend (`Backend/`):** Node.js + Express 5 + Mongoose + JWT + `bcryptjs` (`server.js` on port `5000`; run `npm run dev` for `node --watch server.js`)
-* **Frontend (`Frontend/`):** React 19 + Vite 8 (with `/api` proxy to `http://localhost:5000`, Light/Dark theme support)
+* **Database:** MongoDB (`SVKM` database, 17 Mongoose models in `Backend/models/`)
+* **Backend (`Backend/`):** Node.js + Express 5 + Mongoose 9 + JWT + `bcryptjs` + `nodemailer` (`server.js` on port `5000`; SSE real-time stream + in-memory auth rate limiting; run `npm run dev` for `node --watch server.js`)
+* **Frontend (`Frontend/`):** React 19 + Vite 8 + `@fullcalendar/react` 7 (with `/api` proxy to `http://localhost:5000`, lazy-loaded routes, Light/Dark theme support, mobile responsive)
 
 ---
 
-## 2. Database (`SVKM`, 9 Collections in `Backend/models/`)
-1. **`users`** (`User.js`) — Unified auth + profile for `student`, `faculty`, and `admin` (`sapId` unique, `email` unique lowercase, `passwordHash` hidden, `name`, `phone`, `address`, `programmeId`, `designation` for faculty, `isActive`, `lastLoginAt`, `resetOtp*` hidden).
-2. **`programmes`** (`Programme.js`) — `programmeCode` (unique), `name`, `hodId` (`ref: User`).
-3. **`student_academic_records`** (`StudentAcademicRecord.js`) — Semester-by-semester class history (`studentId`, `programmeId`, `academicYear` `YYYY-YY`, `semester` `1..16`, `division`, `batch`, `status`: `ACTIVE|PASSED_OUT|DETAINED|DROPPED`).
-4. **`subjects`** (`Subject.js`) — Master course catalog (`subjectCode` + `syllabusYear` unique pair, `name`, `credits`, `isElective`, `hasTheory`, `hasLab`).
-5. **`subject_offerings`** (`SubjectOffering.js`) — Active offerings per programme/year/semester (`subjectId`, `programmeId`, `academicYear`, `semester`, `semesterStartDate`, `semesterEndDate`, `isActive`).
-6. **`subject_allocations`** (`SubjectAllocation.js`) — Links `teacherId` (`User`) to `(subjectId, programmeId, semester, division, batch, type: Theory|Lab, academicYear)`.
-7. **`student_enrollments`** (`StudentEnrollment.js`) — Master class roster (`studentId`, `subjectId`, `programmeId`, `academicYear`, `semester`, `division`, `batch`, `enrollmentType`: `REGULAR|ELECTIVE|BACKLOG`, `enrolledAt`).
-8. **`ica`** (`Ica.js`) — Internal Continuous Assessment (`studentId`, `subjectId`, `programmeId`, `teacherId`, `examType`, `academicYear`, `semester`, `maxMarks`, `marksAwarded` in `0.5` steps, `status`: `PRESENT|ABSENT`, `lastModifiedBy`).
-9. **`attendance_sessions`** (`AttendanceSession.js`) — One doc per lecture (`subjectId`, `teacherId`, `markedBy`, `programmeId`, `academicYear`, `semester`, `division`, `batch`, `type`, `hours` `1|2`, `isExtra`, `startTime`, `endTime`, `records: [{ studentId, isPresent }]`).
+## 2. Database (`SVKM`, 17 Models in `Backend/models/`)
+1. **`organizations`** (`Organization.js`) — Top-level organization tier (`organizationCode` unique e.g. `QM`, `SYMBIOSIS`, `MANIPAL`, `name`, soft-delete fields).
+2. **`institutions`** (`Institution.js`) — Institutions under an organization (`organizationId`, `institutionCode` unique e.g. `SVKM`, `NMIMS`, `name`).
+3. **`colleges`** (`College.js`) — Colleges under an institution (`institutionId`, `collegeCode` unique e.g. `DJSCE`, `MPSTME`, `name`).
+4. **`programmes`** (`Programme.js`) — Degree programmes under a college (`collegeId`, `programmeCode` unique, `name`, `hodId` `ref: User`).
+5. **`users`** (`User.js`) — Unified auth + profile for `student`, `faculty`, and `admin` (`sapId` unique, `email` unique lowercase, `passwordHash` hidden, `adminType`: `super_admin|org_admin|institute_admin|college_admin`, scoped `organizationId|institutionId|collegeId`, `name`, `phone`, `address`, `programmeId`, `designation` for faculty, `isActive`, `tokenVersion`, `lastLoginAt`, `resetOtp*` hidden).
+6. **`student_academic_records`** (`StudentAcademicRecord.js`) — Semester-by-semester class history (`studentId`, `programmeId`, `academicYear` `YYYY-YY`, `semester` `1..16`, `division`, `batch`, `status`: `ACTIVE|PASSED_OUT|DETAINED|DROPPED`).
+7. **`subjects`** (`Subject.js`) — Master course catalog (`subjectCode` + `syllabusYear` unique pair, `name`, `credits`, `isElective`, `hasTheory`, `hasLab`).
+8. **`subject_offerings`** (`SubjectOffering.js`) — Active offerings per programme/year/semester (`subjectId`, `programmeId`, `academicYear`, `semester`, `semesterStartDate`, `semesterEndDate`, `isActive`).
+9. **`subject_allocations`** (`SubjectAllocation.js`) — Links `teacherId` (`User`) to `(subjectId, programmeId, semester, division, batch, type: Theory|Lab, academicYear)`.
+10. **`student_enrollments`** (`StudentEnrollment.js`) — Master class roster (`studentId`, `subjectId`, `programmeId`, `academicYear`, `semester`, `division`, `batch`, `enrollmentType`: `REGULAR|ELECTIVE|BACKLOG`, `enrolledAt`).
+11. **`ica`** (`Ica.js`) — Internal Continuous Assessment (`studentId`, `subjectId`, `programmeId`, `teacherId`, `examType`, `academicYear`, `semester`, `maxMarks`, `marksAwarded` in `0.5` steps, `status`: `PRESENT|ABSENT`, `lastModifiedBy`).
+12. **`attendance_sessions`** (`AttendanceSession.js`) — One doc per lecture (`subjectId`, `teacherId`, `markedBy`, `programmeId`, `academicYear`, `semester`, `division`, `batch`, `type`, `hours` `1|2`, `isExtra`, `startTime`, `endTime`, `records: [{ studentId, isPresent }]`).
+13. **`timetable_slots`** (`TimetableSlot.js`) — Recurring weekly Theory & Lab schedule (`programmeId`, `academicYear`, `semester`, `division`, `batch`, `type`: `Theory|Lab`, `subjectId`, `teacherId`, `allocationId`, `dayOfWeek` `1..6`, `startTime`/`endTime` `HH:MM`, `room`).
+14. **`scheduled_tests`** (`ScheduledTest.js`) — Scheduled offline tests and online proctored quizzes (`subjectId`, `allocationId`, `programmeId`, `teacherId`, `title`, `examType`, `startTime`, `endTime`, `room`, `maxMarks`, `isOnlineQuiz`, `questionCount`, `durationMinutes`, `isPublished`, `attendanceSessionId`).
+15. **`questions`** (`Question.js`) — Subject-level MCQ question bank (`subjectId`, `questionText`, `options[]`, `correctIndex`, `marks`, `difficulty`, `topic`, `createdBy`).
+16. **`quizattempts`** (`QuizAttempt.js`) — Student quiz submissions (`scheduledTestId`, `studentId`, unique pair, answers, `score`, `maxScore`, timestamps).
+17. **`notifications`** (`Notification.js`) — User notifications (`recipientId`, `senderId`, `type`: `TEST_SCHEDULED|TEST_RESCHEDULED|TEST_CANCELLED|QUIZ_PUBLISHED|QUIZ_ENDED`, `title`, `message`, `scheduledTestId`, `isRead`).
 
 ---
 
 ## 3. Backend API Endpoints (`Backend/routes/`)
 * **`GET /api/health`** — Server & MongoDB connection health check.
 * **Auth (`/api/auth/*` in `routes/auth.js`):**
-  * `GET /api/auth/captcha` — Generates a math captcha (`a + b = ?`) + 5-min signed `captchaToken`.
-  * `POST /api/auth/login` — Verifies captcha, `sapId`, `password`, `isActive`; detects role (`student|faculty|admin`) from `sapId`, updates `lastLoginAt`, and returns JWT + user.
+  * `GET /api/auth/captcha` — Generates a math captcha (`a + b = ?`) + 5-min signed `captchaToken` (one-time `jti` replay protection).
+  * `POST /api/auth/login` — Verifies captcha, `sapId`, `password`, `isActive`; detects role (`student|faculty|admin`) from `sapId`, updates `lastLoginAt`, and returns JWT + user (including `adminType` and scope IDs).
   * `GET /api/auth/me` — Returns authenticated user profile (`requireAuth`).
   * `GET /api/auth/profile` — Returns full personal details (`phone`, `address`, `programmeId`, `designation`) + active `StudentAcademicRecord` for students.
-  * `POST /api/auth/forgot-password`, `POST /api/auth/verify-otp`, `POST /api/auth/reset-password` — 30-second OTP password reset flow *(currently on hold in UI flow)*.
+  * `POST /api/auth/forgot-password`, `POST /api/auth/verify-otp`, `POST /api/auth/reset-password` — 30-second OTP password reset flow with attempt lockouts and reset tokens.
+* **Realtime Events (`/api/events/stream` in `routes/events.js`):**
+  * `GET /api/events/stream` — Authenticated Server-Sent Events (SSE) stream pushing `calendar_update` and `notification_update` events in real time.
 * **Faculty (`/api/faculty/*` in `routes/faculty.js`):**
   * `GET /api/faculty/allocations` — Programmes & subject allocations taught by the logged-in faculty.
   * `GET /api/faculty/roster?allocationId=` — Enrolled students for the allocation.
   * `GET /api/faculty/attendance?allocationId=` — Past lectures for the allocation.
-  * `POST /api/faculty/attendance` — Marks attendance for a lecture (validates roster, duration, teacher overlap).
+  * `POST /api/faculty/attendance` — Marks attendance for a lecture (validates roster, duration, semester dates, teacher overlap).
   * `PATCH /api/faculty/attendance/:sessionId/student` — Updates a single student's `isPresent` via `arrayFilters`.
   * `GET /api/faculty/defaulters` — Hour-weighted report of students `< 75%` across the teacher's subjects & programmes.
+  * `GET /api/faculty/ica`, `POST /api/faculty/ica/bulk` — View & bulk-save ICA marks (`PRESENT`/`ABSENT`, `0.5` step validation).
+  * `GET/POST /api/faculty/question-bank`, `POST /api/faculty/question-bank/bulk`, `DELETE /api/faculty/question-bank/:id` — Manage subject MCQ banks (including CSV bulk import).
+  * `GET/POST /api/faculty/scheduled-tests`, `PATCH/DELETE /api/faculty/scheduled-tests/:id`, `POST /api/faculty/scheduled-tests/:id/publish`, `GET /api/faculty/scheduled-tests/:id/results`, `PATCH /api/faculty/scheduled-tests/:id/attendance-session`, `POST /api/faculty/scheduled-tests/:id/attendance` — Schedule tests/online quizzes, publish, inspect quiz results, and sync quiz attendance.
+  * `GET /api/faculty/timetable` — Recurring weekly timetable slots assigned to the faculty member.
+  * `GET /api/faculty/notifications`, `PATCH /api/faculty/notifications/read-all`, `PATCH /api/faculty/notifications/:id/read` — Notification inbox & read state.
 * **Student (`/api/student/*` in `routes/student.js`):**
   * `GET /api/student/dashboard` — Active programme, overall aggregate %, and per-subject hour-weighted attendance + Theory/Lab breakdown.
   * `GET /api/student/attendance-details?subjectId=` — Lecture-by-lecture attendance log (`Date`, `Time`, `Subject`, `Present/Absent`).
+  * `GET /api/student/ica` — Published ICA marks across enrolled subjects.
+  * `GET /api/student/scheduled-tests`, `POST /api/student/scheduled-tests/:id/start`, `POST /api/student/scheduled-tests/:id/submit`, `GET /api/student/scheduled-tests/:id/result` — Calendar assessments, proctored online quiz attempt lifecycle, and results.
+  * `GET /api/student/timetable` — Recurring weekly Theory + batch-filtered Lab slots for the student's active academic record.
+  * `GET /api/student/notifications`, `PATCH /api/student/notifications/read-all`, `PATCH /api/student/notifications/:id/read` — Notification inbox & read state.
 * **Admin (`/api/admin/*` in `routes/admin.js`):**
-  * `GET /api/admin/overview` — Live active & soft-deleted counts across all 9 collections.
-  * `GET /api/admin/graph` — Relationship graph payload (`programmes` → `offerings` → `allocations`/`teachers` → `groups`/`students`).
-  * Full CRUD, soft delete (`DELETE /:id`), and restore (`POST /:id/restore`) across all 9 collections (`users`, `programmes`, `subjects`, `offerings`, `allocations`, `academic-records`, `enrollments`, `attendance`, `ica`), plus `POST /api/admin/allocations/:id/reassign` and `POST /api/admin/academic-records/move-student` (auto-syncing enrollments).
+  * Scoped access enforcement across `super_admin`, `org_admin`, `institute_admin`, and `college_admin`.
+  * `GET /api/admin/overview` — Live active & soft-deleted counts across collections.
+  * `GET /api/admin/graph` & `GET /api/admin/hierarchy/children` — Relationship graph and lazy drill-down hierarchy payloads (`organizations` → `institutions` → `colleges` → `programmes` → `offerings` → `allocations`/`teachers` → `groups`/`students`).
+  * Full CRUD, soft delete (`DELETE /:id`), and restore (`POST /:id/restore`) across collections (`organizations`, `institutions`, `colleges`, `users`, `programmes`, `subjects`, `offerings`, `allocations`, `academic-records`, `enrollments`, `attendance`, `ica`), plus `POST /api/admin/allocations/:id/reassign` and `POST /api/admin/academic-records/move-student` (auto-syncing enrollments).
+  * `GET /api/admin/timetable`, `POST /api/admin/timetable/bulk` (`append`/`replace` modes with cohort, teacher, room, and batch conflict detection returning `409`), `DELETE /api/admin/timetable/:id`.
 
 ---
 
 ## 4. Frontend Pages & Components (`Frontend/src/`)
-* **App Shell & Theme:**
-  * `App.jsx` — Session restoration (`/api/auth/me`), role routing, and `svkm_theme` (`light` default / `dark`) persistence.
-  * `components/AppShell.jsx` — Sticky top navbar (clickable **`SVKM`** brand returning to `/`, animated `ThemeToggle` + `Logout` on top-right) + left sidebar with **Attendance** (`/`), **ICA** (`/ica`), **Graph** (`/admin/graph`, Admin-only), and bottom-left **Profile** (`/profile`) buttons.
-  * `components/ThemeToggle.jsx` — Animated Sun/Moon + twinkling stars Light/Dark toggle.
+* **App Shell, Utilities & Theme:**
+  * `App.jsx` — Session restoration (`/api/auth/me`), lazy-loaded page bundles (`React.lazy` + `Suspense`), role-guarded routing, `attendancePrefill` handoff from Calendar to Faculty Attendance, and `svkm_theme` (`light` default / `dark`) persistence.
+  * `utils/userLevel.js` — `getUserLevelMeta(user)` deriving role/tier badge labels (`Super Admin`, `Org Admin`, `Institute Admin`, `College Admin`, `Faculty`, `Faculty · HOD`, `Student`) and tones.
+  * `utils/sse.js` — SSE subscription client (`subscribeToEvents`) for real-time calendar and notification updates.
+  * `components/AppShell.jsx` — Sticky 60px topbar with `SvkmLogo`, underline-style navigation tabs (**Attendance**, **ICA**, **Calendar** for Faculty/Student; **Graph**, **Hierarchy**, **Programmes** for Admin), clickable **User Level Indicator** chip (name + tier badge), real-time SSE **Notifications** bell dropdown, **Profile**, animated `ThemeToggle`, and **Logout**.
+  * `components/SvkmLogo.jsx`, `components/ThemeToggle.jsx`, `components/Charts.jsx` (`DonutChart`, `BarChart`, `LineChart`).
+  * `components/TimetableUploadModal.jsx` — Admin modal for CSV template download, bulk timetable upload (`replace`/`append`), slot filtering, and individual slot deletion.
+  * `components/QuestionBankModal.jsx`, `components/QuizPlayerModal.jsx`, `components/QuizResultsModal.jsx` — MCQ question bank manager (with CSV bulk upload), timed online quiz player, and faculty/student quiz results modal.
 * **Auth & Profile UI:**
   * `pages/LoginPage.jsx` — Unified SAP ID login (auto-detects `student`/`faculty`/`admin` from SAP ID), Password, Math Captcha, and Reset Password link.
   * `pages/ResetPassword.jsx` — 3-step email + 30s OTP + new password flow.
-  * `pages/ProfilePage.jsx` — `/profile` page showing personal & academic details (SAP ID, Email, Phone, Address, Programme, Designation / Sem-Div-Batch).
-  * `pages/IcaPage.jsx` — `/ica` sample test ICA homepage (role-aware preview for Faculty and Student).
-  * `pages/AdminPage.jsx` & `pages/AdminGraph.jsx` — `/admin` tabbed management console (Overview + all 9 collections) and `/admin/graph` draggable 4-column SVG Relationship Graph with click-to-edit details drawer.
-* **Dashboards:**
-  * `pages/FacultyDashboard.jsx` — Programmes → Subjects → Mark Attendance (compact grid of `Name` + `SAP ID` + `Checkbox`, all checked by default) & View/Edit Lectures + top-right **Below 75% Report** popover (personal details moved to `/profile`).
-  * `pages/StudentDashboard.jsx` — Programme header, overall & per-subject attendance color-coded (**Green ≥ 85%**, **Yellow 75%–84.9%**, **Red < 75%**), and **View Detailed Attendance** log with subject/status filters (personal details moved to `/profile`).
+  * `pages/ProfilePage.jsx` — `/profile` page showing tier badge, personal & academic details (SAP ID, Email, Phone, Address, Programme, Designation / Sem-Div-Batch).
+* **Role Pages & Dashboards:**
+  * `pages/IcaPage.jsx` — `/ica` Internal Continuous Assessment page (Faculty bulk mark entry & Student ICA score viewer).
+  * `pages/CalendarPage.jsx` — `/calendar` Academic Calendar (`@fullcalendar/react`) with two-storey `DESIGN.md` chrome band, Month/Week/Day/List underline view switcher, category/subject/exam-type filters, compact dot-pill Month event cards, **Upcoming Tests** hairline sidebar, recurring Timetable Class details modal (with Faculty `Mark Attendance →` prefill handoff), and Scheduled Test / Online Quiz scheduling & publishing.
+  * `pages/AdminPage.jsx`, `pages/AdminGraph.jsx`, `pages/AdminHierarchy.jsx` — `/admin` & `/admin/program` management console (with Timetable CSV modal trigger), `/admin/graph` draggable/zoomable SVG Relationship Graph, and `/admin/hierarchy` drill-down tree explorer.
+  * `pages/FacultyDashboard.jsx` — Programmes → Subjects → Mark Attendance (tap cards to toggle Present/Absent, prefill support from Calendar) & View/Edit Lectures + **Below 75% Report** popover.
+  * `pages/StudentDashboard.jsx` — Programme header, unified Overall Attendance + Hours Breakdown card, color-coded per-subject cards, and **View Detailed Attendance** log with subject/status filters.
 
 ---
 
 ## 5. Scripts & Reference Docs
-* `Backend/initDb.js` — Connects to `SVKM` and runs `syncIndexes()` across all 9 models.
-* `Backend/seed.js` — Resets & seeds 2 programmes (`BTECH_CS` & `BTECH_AI`), 1 admin, 7 teachers (4 CS + 3 AI), 210 students (105/prog, 35/div, 18/17 per lab batch), and 1,638 lectures (`password123` hashed via `bcryptjs`).
+* `Backend/initDb.js` — Connects to `SVKM` and runs `syncIndexes()` across all models.
+* `Backend/seed.js` — Resets & seeds 3 organizations (`QM`, `SYMBIOSIS`, `MANIPAL`), 6 institutions, 12 colleges, 24 programmes, 120 teachers, 1,080 students, 6 admins, lectures, non-conflicting weekly timetable slots, question bank MCQs, scheduled tests/quizzes, ICA records, and notifications (`password123` hashed via `bcryptjs`).
+* `Backend/seedAdmins.js` — Idempotently seeds/updates the 6 tiered admin accounts (`super_admin`, `org_admin`, `institute_admin`, `college_admin`).
+* `Backend/migrateQm.js` — Backfills `QM` organization linkage on existing institutions.
 * `Backend/testQueries.js` — Runs 10 read/aggregation queries and 20 negative guardrail checks.
 * `Backend/verifyApi.js` — End-to-end REST API smoke test (Auth, RBAC, Faculty attendance/defaulters, Student dashboard/details).
-* `somethingthatcangowrong.txt` — Checklist of backend rules and deferred business-logic items.
+* `DESIGN.md`, `GLOSSARY.md`, `LOGIN_CREDENTIALS.md`, `qa_report/` — Design specification, domain glossary, seeded login credentials, and QA audit artifacts.
 
 ---
 
 ## 6. Changelog
-* **2026-12-21 (Latest):** Updated `AdminGraph.jsx` and `AdminGraph.css` with borderless `+`/`−` buttons, a north-east arrow (`↗`) button on each node to open the right-side details panel, a linear parent hierarchy bar above the details, a 2-column tabular DB details view, and an `Edit` toggle for editing node details.
+* **2026-12-24 (Latest):** Added persistent **User Level Indicator** chip in `AppShell.jsx`/`AppShell.css` and `ProfilePage.jsx` via `Frontend/src/utils/userLevel.js` (`Super Admin`, `Org Admin`, `Institute Admin`, `College Admin`, `Faculty` / `Faculty · HOD`, `Student`).
+* **2026-12-24:** Aligned all Frontend components and pages (`AppShell`, `ThemeToggle`, `Charts`, `TimetableUploadModal`, `LoginPage`, `ProfilePage`, `IcaPage`, `StudentDashboard`, `FacultyDashboard`, `AdminPage`, `AdminGraph`, `AdminHierarchy`, `CalendarPage`, `App.css`, `index.css`) to `DESIGN.md` (`#0057d2`/`#0040b0`, underline tabs, flat zero-shadow surfaces, `4px`/`8px`/`12px` radii, `letter-spacing: 0`).
+* **2026-12-24:** Redesigned `CalendarPage.jsx` & `CalendarPage.css` with `DESIGN.md` two-storey chrome band, hairline `Upcoming Tests` sidebar, and compact dot-pill Month view cards with `#7c3aed` today circle; fixed Tuesday `CS303` Theory vs `CS301` Lab (`A1`) seeded slot overlap in `Backend/seed.js` (moved `CS303` to `09:00–10:00`).
+* **2026-12-24:** Added recurring weekly **Timetable** support (`TimetableSlot.js`, `/api/admin/timetable*`, `/api/faculty/timetable`, `/api/student/timetable`, `TimetableUploadModal.jsx`, Calendar class display + Faculty `Mark Attendance →` handoff).
+* **2026-12-23:** Added `SvkmLogo.jsx`, mobile responsiveness across topbar/pages/modals, and `LOGIN_CREDENTIALS.md`.
+* **2026-12-23:** Added real-time **SSE** updates (`Backend/routes/events.js`, `Frontend/src/utils/sse.js`) for Calendar and Notifications.
+* **2026-12-22:** Added **Academic Calendar & Proctored Online Quizzes** (`ScheduledTest.js`, `Question.js`, `QuizAttempt.js`, `Notification.js`, `CalendarPage.jsx`, `QuestionBankModal.jsx`, `QuizPlayerModal.jsx`, `QuizResultsModal.jsx`) and route-level **Lazy Loading** in `App.jsx`.
+* **2026-12-22:** Added `Organization` tier, scoped admin tiers (`seedAdmins.js`, `migrateQm.js`), `/admin/hierarchy` (`AdminHierarchy.jsx`), `/admin/program` view, and `GLOSSARY.md` / `qa_report/`.
+* **2026-12-21:** Updated `AdminGraph.jsx` and `AdminGraph.css` with borderless `+`/`−` buttons, a north-east arrow (`↗`) button on each node to open the right-side details panel, a linear parent hierarchy bar above the details, a 2-column tabular DB details view, and an `Edit` toggle for editing node details.
 * **2026-12-21:** Added a compact `Present` / `Absent` status pill (`.stu-status-pill`) on the right side of each student attendance card in `FacultyDashboard.jsx` and `FacultyDashboard.css`.
 * **2026-12-21:** Updated root `.gitignore` to ignore `node_modules/`, `.env` / `.env.*` (keeping `!.env.example`), `dist/`, `build/`, logs, coverage, and OS/editor files.
 * **2026-12-21:** Updated `AdminGraph.jsx`, `AdminPage.jsx`, and `App.jsx` so only the `+`/`−` button expands/collapses graph nodes, while clicking a node navigates directly to its corresponding Admin table tab (`/admin?tab=...`).

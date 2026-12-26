@@ -1,15 +1,24 @@
-import { useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import AppShell from "./components/AppShell";
-import AdminGraph from "./pages/AdminGraph";
-import AdminHierarchy from "./pages/AdminHierarchy";
-import AdminPage from "./pages/AdminPage";
-import CalendarPage from "./pages/CalendarPage";
-import FacultyDashboard from "./pages/FacultyDashboard";
-import IcaPage from "./pages/IcaPage";
-import LoginPage from "./pages/LoginPage";
-import ProfilePage from "./pages/ProfilePage";
-import StudentDashboard from "./pages/StudentDashboard";
 import "./App.css";
+
+const AdminGraph = lazy(() => import("./pages/AdminGraph"));
+const AdminHierarchy = lazy(() => import("./pages/AdminHierarchy"));
+const AdminPage = lazy(() => import("./pages/AdminPage"));
+const CalendarPage = lazy(() => import("./pages/CalendarPage"));
+const FacultyDashboard = lazy(() => import("./pages/FacultyDashboard"));
+const IcaPage = lazy(() => import("./pages/IcaPage"));
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const ProfilePage = lazy(() => import("./pages/ProfilePage"));
+const StudentDashboard = lazy(() => import("./pages/StudentDashboard"));
+
+const pageFallback = (
+  <div className="dashboard-shell">
+    <div className="welcome-card">
+      <p>Loading page...</p>
+    </div>
+  </div>
+);
 
 const TOKEN_KEY = "svkm_token";
 const THEME_KEY = "svkm_theme";
@@ -210,15 +219,17 @@ function App() {
   if (!user) {
     const authView = currentPath === "/reset-password" ? "reset" : "login";
     return (
-      <LoginPage
-        onLoginSuccess={handleLoginSuccess}
-        theme={theme}
-        onToggleTheme={toggleTheme}
-        view={authView}
-        onViewChange={(nextView) =>
-          navigate(nextView === "reset" ? "/reset-password" : "/login")
-        }
-      />
+      <Suspense fallback={pageFallback}>
+        <LoginPage
+          onLoginSuccess={handleLoginSuccess}
+          theme={theme}
+          onToggleTheme={toggleTheme}
+          view={authView}
+          onViewChange={(nextView) =>
+            navigate(nextView === "reset" ? "/reset-password" : "/login")
+          }
+        />
+      </Suspense>
     );
   }
 
@@ -266,7 +277,9 @@ function App() {
     content = <AdminHierarchy user={user} token={token} onNavigate={navigate} />;
   } else if (
     user.role === "admin" &&
-    (effectivePath === "/admin" || effectivePath === "/admin/program" || effectivePath === "/admin/programs")
+    (effectivePath === "/admin" ||
+      ((user.adminType || "super_admin") !== "super_admin" &&
+        (effectivePath === "/admin/program" || effectivePath === "/admin/programs")))
   ) {
     const isProgrammesPage = effectivePath === "/admin/program" || effectivePath === "/admin/programs";
     content = (
@@ -323,10 +336,11 @@ function App() {
       currentPath={effectivePath}
       onNavigate={navigate}
       homePath={homePath}
+      user={user}
       userRole={user.role}
       token={token}
     >
-      {content}
+      <Suspense fallback={pageFallback}>{content}</Suspense>
     </AppShell>
   );
 }

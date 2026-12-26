@@ -14,17 +14,16 @@ import QuizResultsModal from "../components/QuizResultsModal";
 import { subscribeToEvents } from "../utils/sse";
 import "./CalendarPage.css";
 
-const EXAM_TYPES = ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz", "Other"];
+const EXAM_TYPES = ["Online", "Offline"];
 
 const EXAM_TYPE_COLORS = {
-  Test1: { bg: "#ebf8ff", border: "#6bc0ff", text: "#0057d2", dot: "#0057d2" },
-  Test1_Retest: { bg: "#fff8e6", border: "#f5cf6b", text: "#8c5a00", dot: "#e9730c" },
-  Test2: { bg: "#f7f4ff", border: "#c4b5fd", text: "#4338ca", dot: "#4f46e5" },
-  Assignment1: { bg: "#f1fbf4", border: "#a7e0b8", text: "#107e3e", dot: "#10b981" },
-  Lab: { bg: "#ebf8ff", border: "#6bc0ff", text: "#0040b0", dot: "#0057d2" },
-  Quiz: { bg: "#fff2f2", border: "#f5b3b3", text: "#bb0000", dot: "#bb0000" },
-  Other: { bg: "#f5f6f7", border: "#d5dbe0", text: "#354a5f", dot: "#475e75" },
+  Online: { bg: "#fde8e8", border: "transparent", text: "#7f1d1d", dot: "#dc2626" },
+  Offline: { bg: "#e0f2fe", border: "transparent", text: "#0c4a6e", dot: "#0284c7" },
 };
+
+function getTestExamMode(test) {
+  return test?.isOnlineQuiz || test?.examType === "Online" ? "Online" : "Offline";
+}
 
 function pad2(n) {
   return String(n).padStart(2, "0");
@@ -38,40 +37,40 @@ function toTimeInput(d) {
   return `${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
 }
 
-function defaultEndTimeFor(startDate) {
-  const end = new Date(startDate.getTime() + 60 * 60 * 1000);
-  if (toDateInput(end) !== toDateInput(startDate)) {
-    return "23:59";
-  }
-  return toTimeInput(end);
-}
-
 function createInitialForm() {
   const now = new Date();
   return {
     cohortKey: "",
     title: "Test 1",
-    examType: "Test1",
+    examType: "Offline",
     date: toDateInput(now),
     startTime: toTimeInput(now),
-    endTime: defaultEndTimeFor(now),
     room: "",
     maxMarks: "20",
     instructions: "",
     isOnlineQuiz: false,
-    questionCount: "10",
-    durationMinutes: "15",
+    questionCount: "1",
+    durationMinutes: "1",
   };
 }
 
 const CLASS_TYPE_COLORS = {
-  Theory: { bg: "#f5f6f7", border: "#d5dbe0", text: "#223548", dot: "#475e75" },
-  Lab: { bg: "#eaecee", border: "#cbd5e1", text: "#223548", dot: "#354a5f" },
+  Theory: { bg: "#eef1f4", border: "transparent", text: "#1e293b", dot: "#64748b" },
+  Lab: { bg: "#e8f0fc", border: "transparent", text: "#1e293b", dot: "#0057d2" },
 };
+
+const CALENDAR_VIEWS = [
+  { id: "dayGridMonth", label: "Month" },
+  { id: "timeGridWeek", label: "Week" },
+  { id: "timeGridDay", label: "Day" },
+  { id: "listMonth", label: "List" },
+];
 
 function CalendarPage({ user, token, onOpenAttendance }) {
   const isFaculty = user?.role === "faculty";
   const calendarRef = useRef(null);
+  const [activeView, setActiveView] = useState("dayGridMonth");
+  const [calendarTitle, setCalendarTitle] = useState("");
 
   const [tests, setTests] = useState([]);
   const [timetableSlots, setTimetableSlots] = useState([]);
@@ -82,7 +81,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
 
   const [eventCategoryFilter, setEventCategoryFilter] = useState("ALL"); // ALL | CLASSES | TESTS
   const [subjectFilter, setSubjectFilter] = useState("ALL");
-  const [examTypeFilter, setExamTypeFilter] = useState("ALL");
+  const [typeFilter, setTypeFilter] = useState("ALL"); // ALL | ONLINE | OFFLINE | THEORY | LAB
 
   const [selectedTest, setSelectedTest] = useState(null);
   const [selectedClass, setSelectedClass] = useState(null);
@@ -273,24 +272,31 @@ function CalendarPage({ user, token, onOpenAttendance }) {
 
   const filteredTests = useMemo(() => {
     if (eventCategoryFilter === "CLASSES") return [];
+    if (typeFilter === "THEORY" || typeFilter === "LAB") return [];
     return tests.filter((t) => {
       if (subjectFilter !== "ALL" && t.subjectCode !== subjectFilter) return false;
-      if (examTypeFilter !== "ALL" && (t.examType || "Other") !== examTypeFilter) return false;
+      const mode = getTestExamMode(t);
+      if (typeFilter === "ONLINE" && mode !== "Online") return false;
+      if (typeFilter === "OFFLINE" && mode !== "Offline") return false;
       return true;
     });
-  }, [tests, subjectFilter, examTypeFilter, eventCategoryFilter]);
+  }, [tests, subjectFilter, typeFilter, eventCategoryFilter]);
 
   const filteredTimetableSlots = useMemo(() => {
     if (eventCategoryFilter === "TESTS") return [];
+    if (typeFilter === "ONLINE" || typeFilter === "OFFLINE") return [];
     return timetableSlots.filter((s) => {
       if (subjectFilter !== "ALL" && s.subjectCode !== subjectFilter) return false;
+      if (typeFilter === "THEORY" && s.type !== "Theory") return false;
+      if (typeFilter === "LAB" && s.type !== "Lab") return false;
       return true;
     });
-  }, [timetableSlots, subjectFilter, eventCategoryFilter]);
+  }, [timetableSlots, subjectFilter, typeFilter, eventCategoryFilter]);
 
   const calendarEvents = useMemo(() => {
     const testEvents = filteredTests.map((t) => {
-      const palette = EXAM_TYPE_COLORS[t.examType] || EXAM_TYPE_COLORS.Other;
+      const mode = getTestExamMode(t);
+      const palette = EXAM_TYPE_COLORS[mode] || EXAM_TYPE_COLORS.Offline;
       return {
         id: String(t.id),
         title: `${t.subjectCode} · ${t.title}`,
@@ -342,42 +348,50 @@ function CalendarPage({ user, token, onOpenAttendance }) {
       (startObj.getHours() !== 0 || startObj.getMinutes() !== 0) &&
       endObj;
     const startTime = hasSpecificTime ? toTimeInput(startObj) : toTimeInput(now);
-    const endTime = hasSpecificTime ? toTimeInput(endObj) : defaultEndTimeFor(now);
+    const selectedMins = hasSpecificTime
+      ? Math.round((endObj.getTime() - startObj.getTime()) / 60000)
+      : 0;
+    const durationMinutes = selectedMins >= 1 ? String(selectedMins) : "1";
 
     setFormError("");
     setSelectedTest(null);
     setModalMode("create");
+    const initialExamType = preset?.isOnlineQuiz ? "Online" : preset?.examType === "Online" ? "Online" : "Offline";
     setForm({
       cohortKey: preset?.cohortKey || cohortOptions[0]?.key || "",
       title: preset?.title || "Test 1",
-      examType: preset?.examType || "Test1",
+      examType: initialExamType,
       date: targetDate,
       startTime,
-      endTime,
       room: "",
       maxMarks: "20",
       instructions: "",
-      isOnlineQuiz: Boolean(preset?.isOnlineQuiz),
-      questionCount: "10",
-      durationMinutes: "15",
+      isOnlineQuiz: initialExamType === "Online",
+      questionCount: "1",
+      durationMinutes,
     });
   }
 
   function openEditModal(test) {
     const s = new Date(test.startTime);
     const e = new Date(test.endTime);
+    const computedMins = Math.max(1, Math.round((e.getTime() - s.getTime()) / 60000));
+    const durationMinutes = test.durationMinutes ? String(test.durationMinutes) : String(computedMins);
+    const mode = getTestExamMode(test);
     setFormError("");
     setModalMode("edit");
     setForm({
       cohortKey: "",
       title: test.title,
-      examType: test.examType || "Test1",
+      examType: mode,
       date: toDateInput(s),
       startTime: toTimeInput(s),
-      endTime: toTimeInput(e),
       room: test.room || "",
       maxMarks: test.maxMarks !== null && test.maxMarks !== undefined ? String(test.maxMarks) : "",
       instructions: test.instructions || "",
+      isOnlineQuiz: mode === "Online",
+      questionCount: String(test.questionCount || 1),
+      durationMinutes,
     });
   }
 
@@ -420,15 +434,12 @@ function CalendarPage({ user, token, onOpenAttendance }) {
     e.preventDefault();
     setFormError("");
     const startIso = new Date(`${form.date}T${form.startTime}:00`);
-    const isQuizCreate = modalMode === "create" && form.isOnlineQuiz;
     const durMins = Number(form.durationMinutes);
-    if (isQuizCreate && (!Number.isFinite(durMins) || durMins < 1)) {
-      setFormError("Please enter a valid quiz duration in minutes.");
+    if (!Number.isFinite(durMins) || durMins < 1) {
+      setFormError("Please enter a valid duration in minutes.");
       return;
     }
-    const endIso = isQuizCreate
-      ? new Date(startIso.getTime() + durMins * 60 * 1000)
-      : new Date(`${form.date}T${form.endTime}:00`);
+    const endIso = new Date(startIso.getTime() + durMins * 60 * 1000);
     if (Number.isNaN(startIso.getTime()) || Number.isNaN(endIso.getTime())) {
       setFormError("Please enter a valid date and time.");
       return;
@@ -612,14 +623,17 @@ function CalendarPage({ user, token, onOpenAttendance }) {
               borderColor: palette.border,
             }}
           >
-            {test?.examType || "Test"}
+            {getTestExamMode(test)}
           </span>
         </div>
       );
     }
 
+    const isMonthView = eventInfo.view?.type === "dayGridMonth";
+
     if (slot) {
       const cohort = slot.batch ? `Div ${slot.division} (${slot.batch})` : `Div ${slot.division}`;
+      const compactTime = slot.startTime ? slot.startTime.replace(/^0/, "") : "";
       const tooltip = [
         `${slot.startTime}–${slot.endTime}`,
         slot.subjectCode,
@@ -629,18 +643,36 @@ function CalendarPage({ user, token, onOpenAttendance }) {
       ]
         .filter(Boolean)
         .join(" · ");
+
+      if (isMonthView) {
+        return (
+          <div
+            className="fc-pill-event"
+            title={tooltip}
+            style={{ backgroundColor: palette.bg, color: palette.text }}
+          >
+            <span className="fc-pill-dot" style={{ backgroundColor: palette.dot }} />
+            {compactTime && <span className="fc-pill-time">{compactTime}</span>}
+            <span className="fc-pill-text">
+              <strong>{slot.subjectCode}</strong>
+              {slot.room ? ` · ${slot.room}` : ` · ${slot.type}`}
+            </span>
+          </div>
+        );
+      }
+
       return (
         <div
           className="fc-custom-event fc-custom-class"
           title={tooltip}
           style={{
-            borderColor: palette.border,
             backgroundColor: palette.bg,
             color: palette.text,
           }}
         >
           <div className="fc-custom-top">
-            {eventInfo.timeText && <span className="fc-custom-time">{eventInfo.timeText}</span>}
+            <span className="fc-pill-dot" style={{ backgroundColor: palette.dot }} />
+            {compactTime && <span className="fc-custom-time">{compactTime}</span>}
             <strong className="fc-custom-code">{slot.subjectCode}</strong>
             <span className="fc-custom-kind">{slot.type}</span>
           </div>
@@ -652,6 +684,10 @@ function CalendarPage({ user, token, onOpenAttendance }) {
       );
     }
 
+    const startDate = eventInfo.event.start;
+    const compactTestTime = startDate
+      ? `${((startDate.getHours() + 11) % 12) + 1}:${pad2(startDate.getMinutes())}`
+      : "";
     const tooltip = [
       eventInfo.timeText,
       test?.subjectCode,
@@ -661,18 +697,34 @@ function CalendarPage({ user, token, onOpenAttendance }) {
       .filter(Boolean)
       .join(" · ");
 
+    if (isMonthView) {
+      return (
+        <div
+          className="fc-pill-event"
+          title={tooltip}
+          style={{ backgroundColor: palette.bg, color: palette.text }}
+        >
+          <span className="fc-pill-dot" style={{ backgroundColor: palette.dot }} />
+          {compactTestTime && <span className="fc-pill-time">{compactTestTime}</span>}
+          <span className="fc-pill-text">
+            <strong>{test?.subjectCode}</strong> · {test?.title}
+          </span>
+        </div>
+      );
+    }
+
     return (
       <div
         className="fc-custom-event fc-custom-test"
         title={tooltip}
         style={{
-          borderColor: palette.border,
           backgroundColor: palette.bg,
           color: palette.text,
         }}
       >
         <div className="fc-custom-top">
-          {eventInfo.timeText && <span className="fc-custom-time">{eventInfo.timeText}</span>}
+          <span className="fc-pill-dot" style={{ backgroundColor: palette.dot }} />
+          {compactTestTime && <span className="fc-custom-time">{compactTestTime}</span>}
           <strong className="fc-custom-code">{test?.subjectCode}</strong>
         </div>
         <div className="fc-custom-title">{test?.title}</div>
@@ -682,60 +734,21 @@ function CalendarPage({ user, token, onOpenAttendance }) {
 
   return (
     <div className="cal-page">
-      <header className="cal-header">
-        <div>
-          <h1>Academic Calendar</h1>
-          <p>
-            {isFaculty
-              ? "Schedule tests by clicking any date/time slot, or drag events to reschedule."
-              : "Switch between Month, Week, Day, and Agenda views for your upcoming tests."}
-          </p>
-        </div>
-        <div className="cal-header-actions">
-          <select
-            className="cal-filter-select"
-            aria-label="Filter calendar items"
-            value={eventCategoryFilter}
-            onChange={(e) => setEventCategoryFilter(e.target.value)}
-          >
-            <option value="ALL">All (Classes &amp; Tests)</option>
-            <option value="CLASSES">Classes Only</option>
-            <option value="TESTS">Tests &amp; Quizzes Only</option>
-          </select>
-
-          <select
-            className="cal-filter-select"
-            aria-label="Filter by subject"
-            value={subjectFilter}
-            onChange={(e) => setSubjectFilter(e.target.value)}
-          >
-            <option value="ALL">All Subjects</option>
-            {subjectFilterOptions.map((s) => (
-              <option key={s.code} value={s.code}>
-                {s.label}
-              </option>
-            ))}
-          </select>
-
-          <select
-            className="cal-filter-select"
-            aria-label="Filter by exam type"
-            value={examTypeFilter}
-            onChange={(e) => setExamTypeFilter(e.target.value)}
-          >
-            <option value="ALL">All Exam Types</option>
-            {EXAM_TYPES.map((et) => (
-              <option key={et} value={et}>
-                {et}
-              </option>
-            ))}
-          </select>
-
+      <header className="cal-page-head">
+        <div className="cal-page-head-inner">
+          <div>
+            <h1>Academic Calendar</h1>
+            <p>
+              {isFaculty
+                ? "Click any date or time slot to schedule a test, or drag events to reschedule."
+                : "View your weekly class timetable, lab batches, and upcoming assessments."}
+            </p>
+          </div>
           {isFaculty && (
-            <>
+            <div className="cal-head-cta">
               <button
                 type="button"
-                className="cal-btn"
+                className="cal-btn outline"
                 onClick={() => setShowQuestionBank(true)}
                 disabled={facultySubjects.length === 0}
               >
@@ -749,47 +762,148 @@ function CalendarPage({ user, token, onOpenAttendance }) {
               >
                 + Schedule Test
               </button>
-            </>
+            </div>
           )}
         </div>
       </header>
 
-      {error && (
-        <div className="cal-alert error" role="alert">
-          <span>{error}</span>
-          <button type="button" onClick={loadData}>
-            Retry
-          </button>
-        </div>
-      )}
-      {toast && (
-        <div className="cal-alert success" role="status">
-          <span>{toast}</span>
-          <button type="button" onClick={() => setToast("")}>
-            ×
-          </button>
-        </div>
-      )}
+      <div className="cal-chrome-band">
+        <div className="cal-chrome-inner">
+          <div className="cal-chrome-left">
+            <div className="cal-nav-group" role="group" aria-label="Calendar navigation">
+              <button
+                type="button"
+                className="cal-nav-btn"
+                aria-label="Previous period"
+                onClick={() => calendarRef.current?.getApi().prev()}
+              >
+                ‹
+              </button>
+              <button
+                type="button"
+                className="cal-nav-btn cal-today-btn"
+                onClick={() => calendarRef.current?.getApi().today()}
+              >
+                Today
+              </button>
+              <button
+                type="button"
+                className="cal-nav-btn"
+                aria-label="Next period"
+                onClick={() => calendarRef.current?.getApi().next()}
+              >
+                ›
+              </button>
+            </div>
 
-      <div className="cal-layout">
-        <section className="cal-grid-card cal-fc-wrap" aria-label="Academic test calendar">
-          <FullCalendar
-            ref={calendarRef}
-            plugins={[dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, monarchTheme]}
-            initialView="dayGridMonth"
-            headerToolbar={{
-              left: "prev,next today",
-              center: "title",
-              right: "dayGridMonth,timeGridWeek,timeGridDay,listMonth",
-            }}
-            todayText="Today"
-            views={{
-              dayGridMonth: { buttonText: "Month" },
-              timeGridWeek: { buttonText: "Week" },
-              timeGridDay: { buttonText: "Day" },
-              listMonth: { buttonText: "Agenda" },
-            }}
-            height="calc(100vh - 185px)"
+            <h2 className="cal-period-title">{calendarTitle || "Calendar"}</h2>
+
+            <nav className="cal-view-tabs" aria-label="Calendar view switcher">
+              {CALENDAR_VIEWS.map((v) => (
+                <button
+                  key={v.id}
+                  type="button"
+                  className={`cal-view-tab ${activeView === v.id ? "active" : ""}`}
+                  aria-current={activeView === v.id ? "page" : undefined}
+                  onClick={() => {
+                    setActiveView(v.id);
+                    calendarRef.current?.getApi().changeView(v.id);
+                  }}
+                >
+                  {v.label}
+                </button>
+              ))}
+            </nav>
+          </div>
+
+          <div className="cal-chrome-filters">
+            <select
+              className="cal-filter-select"
+              aria-label="Filter calendar items"
+              value={eventCategoryFilter}
+              onChange={(e) => {
+                const nextCat = e.target.value;
+                setEventCategoryFilter(nextCat);
+                if (nextCat === "CLASSES" && (typeFilter === "ONLINE" || typeFilter === "OFFLINE")) {
+                  setTypeFilter("ALL");
+                } else if (nextCat === "TESTS" && (typeFilter === "THEORY" || typeFilter === "LAB")) {
+                  setTypeFilter("ALL");
+                }
+              }}
+            >
+              <option value="ALL">All (Lectures &amp; Exams)</option>
+              <option value="CLASSES">Lectures Only</option>
+              <option value="TESTS">Exams Only</option>
+            </select>
+
+            <select
+              className="cal-filter-select"
+              aria-label="Filter by subject"
+              value={subjectFilter}
+              onChange={(e) => setSubjectFilter(e.target.value)}
+            >
+              <option value="ALL">All Subjects</option>
+              {subjectFilterOptions.map((s) => (
+                <option key={s.code} value={s.code}>
+                  {s.label}
+                </option>
+              ))}
+            </select>
+
+            <select
+              className="cal-filter-select"
+              aria-label="Filter by exam or lecture type"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+            >
+              <option value="ALL">All Types</option>
+              {eventCategoryFilter !== "CLASSES" && (
+                <>
+                  <option value="ONLINE">Online Exam</option>
+                  <option value="OFFLINE">Offline Exam</option>
+                </>
+              )}
+              {eventCategoryFilter !== "TESTS" && (
+                <>
+                  <option value="THEORY">Theory Lecture</option>
+                  <option value="LAB">Lab Lecture</option>
+                </>
+              )}
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <div className="cal-body-wrap">
+        {error && (
+          <div className="cal-alert error" role="alert">
+            <span>{error}</span>
+            <button type="button" onClick={loadData}>
+              Retry
+            </button>
+          </div>
+        )}
+        {toast && (
+          <div className="cal-alert success" role="status">
+            <span>{toast}</span>
+            <button type="button" onClick={() => setToast("")}>
+              ×
+            </button>
+          </div>
+        )}
+
+        <div className="cal-layout">
+          <section className="cal-grid-pane cal-fc-wrap" aria-label="Academic test calendar">
+            <FullCalendar
+              ref={calendarRef}
+              plugins={[dayGridPlugin, timeGridPlugin, listPlugin, interactionPlugin, monarchTheme]}
+              initialView="dayGridMonth"
+              headerToolbar={false}
+              datesSet={(info) => {
+                setActiveView(info.view.type);
+                setCalendarTitle(info.view.title);
+              }}
+              height="calc(100vh - 235px)"
             fixedWeekCount={false}
             nowIndicator
             eventDisplay="block"
@@ -850,7 +964,10 @@ function CalendarPage({ user, token, onOpenAttendance }) {
         </section>
 
         <aside className="cal-sidebar" aria-label="Upcoming scheduled tests">
-          <h2>Upcoming Tests ({upcomingTests.length})</h2>
+          <div className="cal-sidebar-head">
+            <h2>Upcoming Tests</h2>
+            <span className="cal-sidebar-count">{upcomingTests.length}</span>
+          </div>
           {loading ? (
             <p className="cal-empty">Loading schedule...</p>
           ) : upcomingTests.length === 0 ? (
@@ -860,7 +977,8 @@ function CalendarPage({ user, token, onOpenAttendance }) {
               {upcomingTests.map((t) => {
                 const s = new Date(t.startTime);
                 const e = new Date(t.endTime);
-                const pal = EXAM_TYPE_COLORS[t.examType] || EXAM_TYPE_COLORS.Other;
+                const mode = getTestExamMode(t);
+                const pal = EXAM_TYPE_COLORS[mode] || EXAM_TYPE_COLORS.Offline;
                 return (
                   <button
                     key={t.id}
@@ -877,7 +995,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
                         className="cal-up-code"
                         style={{ background: pal.bg, color: pal.text, borderColor: pal.border }}
                       >
-                        {t.subjectCode} · {t.examType}
+                        {t.subjectCode} · {mode}
                       </span>
                       <span className="cal-up-date">
                         {s.toLocaleDateString("en-IN", { day: "numeric", month: "short" })}
@@ -896,6 +1014,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
             </div>
           )}
         </aside>
+        </div>
       </div>
 
       {/* Test Details Modal */}
@@ -1005,7 +1124,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
             <div className="cal-modal-head">
               <div>
                 <span className="cal-up-code">
-                  {selectedTest.subjectCode} · {selectedTest.examType}
+                  {selectedTest.subjectCode} · {getTestExamMode(selectedTest)}
                 </span>
                 {selectedTest.isOnlineQuiz && (
                   <span
@@ -1241,12 +1360,13 @@ function CalendarPage({ user, token, onOpenAttendance }) {
                 Exam Type
                 <select
                   value={form.examType}
+                  disabled={modalMode === "edit"}
                   onChange={(e) => {
                     const nextType = e.target.value;
                     setForm((f) => ({
                       ...f,
                       examType: nextType,
-                      isOnlineQuiz: nextType === "Quiz" ? true : f.isOnlineQuiz,
+                      isOnlineQuiz: nextType === "Online",
                     }));
                   }}
                 >
@@ -1257,21 +1377,6 @@ function CalendarPage({ user, token, onOpenAttendance }) {
                   ))}
                 </select>
               </label>
-              {modalMode === "create" && (
-                <label className={`full quiz-toggle-card ${form.isOnlineQuiz ? "active" : ""}`}>
-                  <input
-                    type="checkbox"
-                    checked={form.isOnlineQuiz}
-                    onChange={(e) =>
-                      setForm((f) => ({ ...f, isOnlineQuiz: e.target.checked }))
-                    }
-                  />
-                  <div className="quiz-toggle-copy">
-                    <strong>Online Proctored Quiz</strong>
-                    <span>Draw random MCQs from the Subject Question Bank with auto-grading</span>
-                  </div>
-                </label>
-              )}
               {modalMode === "create" && form.isOnlineQuiz && (
                 <div className="full cal-quiz-config-box">
                   <label>
@@ -1287,19 +1392,6 @@ function CalendarPage({ user, token, onOpenAttendance }) {
                       required
                     />
                   </label>
-                  <label>
-                    Duration (minutes)
-                    <input
-                      type="number"
-                      min={1}
-                      max={180}
-                      value={form.durationMinutes}
-                      onChange={(e) =>
-                        setForm((f) => ({ ...f, durationMinutes: e.target.value }))
-                      }
-                      required
-                    />
-                  </label>
                 </div>
               )}
               <label>
@@ -1311,7 +1403,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
                   required
                 />
               </label>
-              {modalMode === "create" && form.isOnlineQuiz ? (
+              <div className="cal-time-pair">
                 <label>
                   Start Time
                   <input
@@ -1324,36 +1416,28 @@ function CalendarPage({ user, token, onOpenAttendance }) {
                     const s = new Date(`${form.date}T${form.startTime}:00`);
                     const mins = Number(form.durationMinutes);
                     if (Number.isNaN(s.getTime()) || !Number.isFinite(mins) || mins < 1) return null;
-                    const e = new Date(s.getTime() + mins * 60 * 1000);
+                    const endPreview = new Date(s.getTime() + mins * 60 * 1000);
                     return (
                       <span className="cal-end-preview">
-                        Window ends at <strong>{toTimeInput(e)}</strong>
+                        Ends at <strong>{toTimeInput(endPreview)}</strong>
                       </span>
                     );
                   })()}
                 </label>
-              ) : (
-                <div className="cal-time-pair">
-                  <label>
-                    Start Time
-                    <input
-                      type="time"
-                      value={form.startTime}
-                      onChange={(e) => setForm((f) => ({ ...f, startTime: e.target.value }))}
-                      required
-                    />
-                  </label>
-                  <label>
-                    End Time
-                    <input
-                      type="time"
-                      value={form.endTime}
-                      onChange={(e) => setForm((f) => ({ ...f, endTime: e.target.value }))}
-                      required
-                    />
-                  </label>
-                </div>
-              )}
+                <label>
+                  Duration (minutes)
+                  <input
+                    type="number"
+                    min={1}
+                    max={180}
+                    value={form.durationMinutes}
+                    onChange={(e) =>
+                      setForm((f) => ({ ...f, durationMinutes: e.target.value }))
+                    }
+                    required
+                  />
+                </label>
+              </div>
               <label>
                 Room / Lab (optional)
                 <input

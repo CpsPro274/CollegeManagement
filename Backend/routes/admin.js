@@ -19,6 +19,7 @@ const {
 const { requireAuth } = require("../middleware/auth");
 const { resolveAdminScope } = require("../middleware/adminScope");
 const { emitToUsers } = require("../utils/sseBus");
+const { logger } = require("../utils/logger");
 
 const router = express.Router();
 
@@ -284,7 +285,7 @@ function handleError(res, err, fallbackMsg) {
   if (err?.name === "ValidationError" || err?.name === "CastError") {
     return res.status(400).json({ message: err.message });
   }
-  console.error(fallbackMsg, err);
+  logger.error(fallbackMsg, { error: err });
   return res.status(500).json({ message: fallbackMsg });
 }
 
@@ -447,6 +448,7 @@ function registerStandardCrud({
       }
       assertWriteScope(req.adminScope, path, payload);
       const doc = await Model.create(payload);
+      logger.audit(`admin.${label.toLowerCase()}.create`, req, { targetId: String(doc._id) });
       return res.status(201).json({ item: doc });
     } catch (err) {
       return handleError(res, err, `Failed to create ${label}`);
@@ -470,6 +472,10 @@ function registerStandardCrud({
         doc[key] = val;
       }
       await doc.save();
+      logger.audit(`admin.${label.toLowerCase()}.update`, req, {
+        targetId: String(doc._id),
+        updatedFields: Object.keys(payload),
+      });
       return res.json({ item: doc });
     } catch (err) {
       return handleError(res, err, `Failed to update ${label}`);
@@ -485,6 +491,7 @@ function registerStandardCrud({
       if (!existing) return res.status(404).json({ message: `${label} not found` });
       assertWriteScope(req.adminScope, path, existing);
       const doc = await softDeleteById(Model, req.params.id, softDeleteExtra);
+      logger.audit(`admin.${label.toLowerCase()}.soft_delete`, req, { targetId: req.params.id });
       return res.json({ item: doc, message: `${label} soft-deleted` });
     } catch (err) {
       return handleError(res, err, `Failed to soft-delete ${label}`);
@@ -500,6 +507,7 @@ function registerStandardCrud({
       if (!existing) return res.status(404).json({ message: `${label} not found` });
       assertWriteScope(req.adminScope, path, existing);
       const doc = await restoreById(Model, req.params.id, restoreExtra);
+      logger.audit(`admin.${label.toLowerCase()}.restore`, req, { targetId: req.params.id });
       return res.json({ item: doc, message: `${label} restored` });
     } catch (err) {
       return handleError(res, err, `Failed to restore ${label}`);
@@ -649,6 +657,11 @@ router.post("/users", async (req, res) => {
       collegeId: payload.collegeId || null,
       designation: payload.role === "faculty" ? payload.designation : null,
     });
+    logger.audit("admin.user.create", req, {
+      targetUserId: String(doc._id),
+      targetSapId: doc.sapId,
+      targetRole: doc.role,
+    });
     return res.status(201).json({ item: sanitizeUser(doc) });
   } catch (err) {
     return handleError(res, err, "Failed to create user");
@@ -743,6 +756,12 @@ router.patch("/users/:id", async (req, res) => {
       doc.passwordHash = await bcrypt.hash(password, 10);
     }
     await doc.save();
+    logger.audit("admin.user.update", req, {
+      targetUserId: String(doc._id),
+      targetSapId: doc.sapId,
+      updatedFields: Object.keys(payload),
+      passwordUpdated: Boolean(password),
+    });
     return res.json({ item: sanitizeUser(doc) });
   } catch (err) {
     return handleError(res, err, "Failed to update user");
@@ -759,6 +778,7 @@ router.delete("/users/:id", async (req, res) => {
     }
     const doc = await softDeleteById(User, req.params.id, { isActive: false }, USER_SAFE_PROJECTION);
     if (!doc) return res.status(404).json({ message: "User not found" });
+    logger.audit("admin.user.soft_delete", req, { targetUserId: req.params.id, targetSapId: doc.sapId });
     return res.json({ item: sanitizeUser(doc), message: "User soft-deleted" });
   } catch (err) {
     return handleError(res, err, "Failed to soft-delete user");
@@ -772,6 +792,7 @@ router.post("/users/:id/restore", async (req, res) => {
     }
     const doc = await restoreById(User, req.params.id, { isActive: true }, USER_SAFE_PROJECTION);
     if (!doc) return res.status(404).json({ message: "User not found" });
+    logger.audit("admin.user.restore", req, { targetUserId: req.params.id, targetSapId: doc.sapId });
     return res.json({ item: sanitizeUser(doc), message: "User restored" });
   } catch (err) {
     return handleError(res, err, "Failed to restore user");
@@ -1076,6 +1097,13 @@ router.post("/allocations/:id/reassign", async (req, res) => {
       syncedIca = icaResult.modifiedCount || 0;
     }
 
+    logger.audit("admin.allocation.reassign", req, {
+      allocationId: String(alloc._id),
+      prevTeacherId: String(prevTeacherId),
+      newTeacherId: String(teacher._id),
+      syncedSessions,
+      syncedIca,
+    });
     return res.json({ item: alloc, syncedSessions, syncedIca });
   } catch (err) {
     return handleError(res, err, "Failed to reassign allocation");
@@ -1246,6 +1274,13 @@ router.post("/academic-records/move-student", async (req, res) => {
     }
 
     const syncedEnrollments = Math.max(commonModified, batchModified);
+    logger.audit("admin.student.move", req, {
+      academicRecordId: String(record._id),
+      studentId: String(record.studentId),
+      division: record.division,
+      batch: record.batch,
+      syncedEnrollments,
+    });
     return res.json({ item: record, syncedEnrollments });
   } catch (err) {
     return handleError(res, err, "Failed to move student");
@@ -2263,6 +2298,13 @@ router.post("/timetable/bulk", async (req, res) => {
     const studentIds = studentRecs.map((s) => s.studentId.toString());
     emitToUsers([...teacherIds, ...studentIds], "calendar_update", { action: "timetable_updated" });
 
+    logger.audit("admin.timetable.bulk_upload", req, {
+      mode,
+      insertedCount: created.length,
+      replacedCount,
+      cohortCount: cohortKeys.size,
+    });
+
     return res.status(201).json({
       insertedCount: created.length,
       replacedCount,
@@ -2310,6 +2352,11 @@ router.delete("/timetable/:id", async (req, res) => {
       { action: "timetable_deleted" }
     );
 
+    logger.audit("admin.timetable.delete", req, {
+      slotId: String(slot._id),
+      subjectId: String(slot.subjectId),
+      division: slot.division,
+    });
     return res.json({ message: "Timetable slot deleted" });
   } catch (err) {
     return handleError(res, err, "Failed to delete timetable slot");

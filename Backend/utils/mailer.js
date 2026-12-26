@@ -1,3 +1,5 @@
+const { logger } = require("./logger");
+
 function loadNodemailer() {
   try {
     return require("nodemailer");
@@ -48,15 +50,17 @@ async function sendOtpEmail(toEmail, otp) {
         html: `<p>Your SVKM password reset OTP is <strong>${otp}</strong>.</p><p>This OTP expires in <strong>30 seconds</strong>.</p>`,
       });
 
+      logger.info("OTP email sent via SMTP", { toEmail });
       return { sentVia: "smtp" };
     }
   }
 
   if (isDevOtpAllowed()) {
-    console.log(`[DEV OTP] Password reset OTP for ${toEmail}: ${otp} (expires in 30s)`);
+    logger.info("DEV OTP generated (SMTP not configured)", { toEmail, otp });
     return { sentVia: "console", devOtp: otp };
   }
 
+  logger.warn("OTP email failed: mailer not configured", { toEmail });
   const err = new Error("Email delivery service is not configured");
   err.statusCode = 503;
   throw err;
@@ -85,6 +89,7 @@ async function sendTestNotificationEmail(toEmails, { subject, text }) {
     subject,
     text,
   });
+  logger.info("Test notification email sent", { recipientCount: toEmails.length, subject });
   return { sent: toEmails.length };
 }
 

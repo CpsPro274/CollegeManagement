@@ -475,6 +475,13 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     return new URLSearchParams(window.location.search).get("q") || "";
   });
   const [loadedKey, setLoadedKey] = useState("");
+  const [page, setPage] = useState(1);
+  const [paginationMeta, setPaginationMeta] = useState({
+    total: 0,
+    page: 1,
+    limit: 200,
+    hasMore: false,
+  });
   const [reloadTick, setReloadTick] = useState(0);
   const [lookupTick, setLookupTick] = useState(0);
   const [error, setError] = useState("");
@@ -507,7 +514,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   const [modalError, setModalError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const requestKey = `${activeTab}:${includeDeleted}:${reloadTick}`;
+  const requestKey = `${activeTab}:${includeDeleted}:${page}:${reloadTick}`;
   const loading = loadedKey !== requestKey;
 
   const headers = useMemo(
@@ -569,9 +576,16 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     const tab = TABS.find((t) => t.key === activeTab);
     (async () => {
       try {
-        const data = await apiCall(`${tab.endpoint}?includeDeleted=${includeDeleted}`);
+        const data = await apiCall(`${tab.endpoint}?includeDeleted=${includeDeleted}&page=${page}`);
         if (!active) return;
-        setItems(data.items || []);
+        const loadedItems = data.items || [];
+        setItems(loadedItems);
+        setPaginationMeta({
+          total: typeof data.total === "number" ? data.total : loadedItems.length,
+          page: data.page || page,
+          limit: data.limit || 200,
+          hasMore: Boolean(data.hasMore),
+        });
         setError("");
       } catch (err) {
         if (!active) return;
@@ -583,7 +597,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     return () => {
       active = false;
     };
-  }, [activeTab, includeDeleted, requestKey, apiCall]);
+  }, [activeTab, includeDeleted, page, requestKey, apiCall]);
 
   const anyModalOpen = Boolean(editor || moveModal || reassignModal);
 
@@ -1020,6 +1034,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                 className={`admin-stat-chip ${isActive ? "active" : ""}`}
                 onClick={() => {
                   setActiveTab(meta.tab);
+                  setPage(1);
                   setSearch("");
                   setError("");
                   setToast("");
@@ -1115,6 +1130,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               checked={includeDeleted}
               onChange={(e) => {
                 setIncludeDeleted(e.target.checked);
+                setPage(1);
                 setError("");
               }}
             />
@@ -1417,6 +1433,34 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                 )}
               </tbody>
             </table>
+          </div>
+        )}
+        {!loading && paginationMeta.total > 0 && (paginationMeta.total > items.length || paginationMeta.page > 1) && (
+          <div className="admin-pagination">
+            <span className="admin-pagination-info">
+              Showing {(paginationMeta.page - 1) * paginationMeta.limit + 1}–
+              {(paginationMeta.page - 1) * paginationMeta.limit + items.length} of{" "}
+              {paginationMeta.total} records (Page {paginationMeta.page} of{" "}
+              {Math.max(1, Math.ceil(paginationMeta.total / paginationMeta.limit))})
+            </span>
+            <div className="admin-pagination-actions">
+              <button
+                type="button"
+                className="mini-btn"
+                disabled={paginationMeta.page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="mini-btn"
+                disabled={!paginationMeta.hasMore}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </button>
+            </div>
           </div>
         )}
       </section>

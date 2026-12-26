@@ -784,9 +784,11 @@ function AdminHierarchy({ user, token, onNavigate }) {
           <button type="button" className="hg-btn secondary" onClick={() => onNavigate?.("/admin/graph")}>
             Relationship Graph
           </button>
-          <button type="button" className="hg-btn secondary" onClick={() => onNavigate?.("/admin/program")}>
-            Programmes
-          </button>
+          {(user?.adminType || "super_admin") !== "super_admin" && (
+            <button type="button" className="hg-btn secondary" onClick={() => onNavigate?.("/admin/program")}>
+              Programmes
+            </button>
+          )}
           <button type="button" className="hg-btn primary" onClick={loadGraph} disabled={loading}>
             {loading ? "Refreshing..." : "Refresh"}
           </button>

@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import "./FacultyDashboard.css";
 
+const ATTENDANCE_GRACE_DAYS = 2;
+
+function addDaysToDate(dateInput, days) {
+  return new Date(new Date(dateInput).getTime() + days * 24 * 60 * 60 * 1000);
+}
+
 function toDateInputValue(date = new Date()) {
   const year = date.getFullYear();
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -359,6 +365,15 @@ function FacultyDashboard({ token, initialPrefill = null, onConsumePrefill }) {
     if (selectedAllocation.semesterStartDate && selectedAllocation.semesterEndDate) {
       const semStart = new Date(selectedAllocation.semesterStartDate);
       const semEnd = new Date(selectedAllocation.semesterEndDate);
+      const semEndWithGrace = addDaysToDate(semEnd, ATTENDANCE_GRACE_DAYS);
+      if (new Date() > semEndWithGrace) {
+        setError(
+          `Attendance marking window closed on ${formatDateTime(
+            semEndWithGrace
+          )} (2-day grace after semester end).`
+        );
+        return;
+      }
       if (startLocal < semStart || endLocal > semEnd) {
         setError(
           `Lecture date/time must be within the semester (${formatDateTime(
@@ -782,7 +797,8 @@ function FacultyDashboard({ token, initialPrefill = null, onConsumePrefill }) {
                               to{" "}
                               {toDateInputValue(
                                 new Date(selectedAllocation.semesterEndDate)
-                              )}
+                              )}{" "}
+                              (marking grace: +{ATTENDANCE_GRACE_DAYS}d)
                             </span>
                           )}
                       </span>
