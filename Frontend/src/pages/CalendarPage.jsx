@@ -12,6 +12,7 @@ import QuestionBankModal from "../components/QuestionBankModal";
 import QuizPlayerModal from "../components/QuizPlayerModal";
 import QuizResultsModal from "../components/QuizResultsModal";
 import { subscribeToEvents } from "../utils/sse";
+import { can, canAny } from "../utils/rbac";
 import "./CalendarPage.css";
 
 const EXAM_TYPES = ["Online", "Offline"];
@@ -96,27 +97,36 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState(createInitialForm);
 
+  const canReadTests = canAny(user, ["tests:read", "tests:create", "tests:attempt"]);
+  const canReadTimetable = can(user, "timetable:read");
+
   const fetchCalendarData = useCallback(async () => {
     const endpoint = isFaculty ? "/api/faculty/scheduled-tests" : "/api/student/scheduled-tests";
     const ttEndpoint = isFaculty ? "/api/faculty/timetable" : "/api/student/timetable";
     const reqs = [
-      fetch(endpoint, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => {
-        const d = await r.json().catch(() => ({}));
-        if (!r.ok) throw new Error(d.message || `Failed to load scheduled tests (${r.status})`);
-        return d;
-      }),
-      fetch(ttEndpoint, { headers: { Authorization: `Bearer ${token}` } })
-        .then(async (r) => {
-          const d = await r.json().catch(() => ({}));
-          return r.ok ? d : { slots: [] };
-        })
-        .catch(() => ({ slots: [] })),
+      canReadTests
+        ? fetch(endpoint, { headers: { Authorization: `Bearer ${token}` } }).then(async (r) => {
+            const d = await r.json().catch(() => ({}));
+            if (r.status === 403) return { tests: [] };
+            if (!r.ok) throw new Error(d.message || `Failed to load scheduled tests (${r.status})`);
+            return d;
+          })
+        : Promise.resolve({ tests: [] }),
+      canReadTimetable
+        ? fetch(ttEndpoint, { headers: { Authorization: `Bearer ${token}` } })
+            .then(async (r) => {
+              const d = await r.json().catch(() => ({}));
+              return r.ok ? d : { slots: [] };
+            })
+            .catch(() => ({ slots: [] }))
+        : Promise.resolve({ slots: [] }),
     ];
     if (isFaculty) {
       reqs.push(
         fetch("/api/faculty/allocations", { headers: { Authorization: `Bearer ${token}` } }).then(
           async (r) => {
             const d = await r.json().catch(() => ({}));
+            if (r.status === 403) return { programmes: [] };
             if (!r.ok) throw new Error(d.message || `Failed to load allocations (${r.status})`);
             return d;
           }
@@ -143,7 +153,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
       slots: ttData?.slots || [],
       flatAllocations,
     };
-  }, [isFaculty, token]);
+  }, [canReadTests, canReadTimetable, isFaculty, token]);
 
   const loadData = useCallback(async () => {
     setLoading(true);

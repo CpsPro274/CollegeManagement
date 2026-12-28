@@ -12,6 +12,7 @@ const {
   TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
+const { requirePermission, requireAnyPermission } = require("../middleware/rbac");
 const { logger } = require("../utils/logger");
 const {
   getCohortStudentIds,
@@ -376,7 +377,16 @@ async function fetchStudentNotifications(userId, { unreadOnly = false, limit = 3
 }
 
 // GET /api/student/dashboard
-router.get("/dashboard", async (req, res) => {
+router.get(
+  "/dashboard",
+  requireAnyPermission([
+    "attendance:read",
+    "ica:read",
+    "tests:read",
+    "timetable:read",
+    "notifications:read",
+  ]),
+  async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
     const [ctx, recentIcaRows, notifSummary] = await Promise.all([
@@ -689,7 +699,7 @@ router.get("/dashboard", async (req, res) => {
 });
 
 // GET /api/student/attendance-details?subjectId=...
-router.get("/attendance-details", async (req, res) => {
+router.get("/attendance-details", requirePermission("attendance:read"), async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
     const { subjectId } = req.query;
@@ -754,7 +764,7 @@ router.get("/attendance-details", async (req, res) => {
 });
 
 // GET /api/student/ica
-router.get("/ica", async (req, res) => {
+router.get("/ica", requirePermission("ica:read"), async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
     const records = await fetchStudentIcaRecords(studentObjectId);
@@ -765,7 +775,7 @@ router.get("/ica", async (req, res) => {
 });
 
 // GET /api/student/scheduled-tests
-router.get("/scheduled-tests", async (req, res) => {
+router.get("/scheduled-tests", requirePermission("tests:read"), async (req, res) => {
   try {
     const tests = await fetchStudentScheduledTests(req.user.userId);
     return res.json({ tests });
@@ -808,7 +818,7 @@ function gradeQuizAnswers(quizQuestions, submittedAnswers) {
 }
 
 // POST /api/student/scheduled-tests/:id/start
-router.post("/scheduled-tests/:id/start", async (req, res) => {
+router.post("/scheduled-tests/:id/start", requirePermission("tests:attempt"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -905,7 +915,7 @@ router.post("/scheduled-tests/:id/start", async (req, res) => {
 });
 
 // POST /api/student/scheduled-tests/:id/submit
-router.post("/scheduled-tests/:id/submit", async (req, res) => {
+router.post("/scheduled-tests/:id/submit", requirePermission("tests:attempt"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -974,7 +984,7 @@ router.post("/scheduled-tests/:id/submit", async (req, res) => {
 });
 
 // GET /api/student/scheduled-tests/:id/result
-router.get("/scheduled-tests/:id/result", async (req, res) => {
+router.get("/scheduled-tests/:id/result", requirePermission("tests:read"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -1039,7 +1049,7 @@ router.get("/scheduled-tests/:id/result", async (req, res) => {
 });
 
 // GET /api/student/timetable
-router.get("/timetable", async (req, res) => {
+router.get("/timetable", requirePermission("timetable:read"), async (req, res) => {
   try {
     const rec = await StudentAcademicRecord.findOne({
       studentId: req.user.userId,
@@ -1080,7 +1090,7 @@ router.get("/timetable", async (req, res) => {
 });
 
 // GET /api/student/notifications
-router.get("/notifications", async (req, res) => {
+router.get("/notifications", requirePermission("notifications:read"), async (req, res) => {
   try {
     const result = await fetchStudentNotifications(req.user.userId, { limit: 30 });
     return res.json(result);
@@ -1090,7 +1100,7 @@ router.get("/notifications", async (req, res) => {
 });
 
 // PATCH /api/student/notifications/read-all
-router.patch("/notifications/read-all", async (req, res) => {
+router.patch("/notifications/read-all", requirePermission("notifications:update"), async (req, res) => {
   try {
     await Notification.updateMany(
       { recipientId: req.user.userId, isRead: false },
@@ -1103,7 +1113,7 @@ router.patch("/notifications/read-all", async (req, res) => {
 });
 
 // PATCH /api/student/notifications/:id/read
-router.patch("/notifications/:id/read", async (req, res) => {
+router.patch("/notifications/:id/read", requirePermission("notifications:update"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid notification id" });

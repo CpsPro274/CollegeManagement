@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
 import SvkmLogo from "./SvkmLogo";
 import { subscribeToEvents } from "../utils/sse";
+import { canAny } from "../utils/rbac";
 import { getUserLevelMeta } from "../utils/userLevel";
 import "./AppShell.css";
 
@@ -35,9 +36,27 @@ function AppShell({
   userRole,
   token,
 }) {
+  const userObj = user || { role: userRole };
   const effectiveRole = user?.role || userRole;
   const isSuperAdmin =
     effectiveRole === "admin" && (user?.adminType || "super_admin") === "super_admin";
+  const canDashboard =
+    (userRole === "student" || userRole === "faculty") &&
+    canAny(userObj, ["attendance:read", "ica:read", "tests:read", "timetable:read"]);
+  const canAttendance =
+    userRole === "admin"
+      ? canAny(userObj, ["users:read", "users:manage", "attendance:read", "rbac:manage"])
+      : canAny(userObj, ["attendance:read", "attendance:mark", "attendance:update"]);
+  const canIca = canAny(userObj, ["ica:read", "ica:write"]);
+  const canCalendar =
+    (userRole === "faculty" || userRole === "student") &&
+    canAny(userObj, ["timetable:read", "tests:read", "tests:create", "tests:attempt"]);
+  const canHierarchy =
+    userRole === "admin" && canAny(userObj, ["hierarchy:read", "hierarchy:manage"]);
+  const canProgrammes =
+    userRole === "admin" &&
+    !isSuperAdmin &&
+    canAny(userObj, ["hierarchy:read", "hierarchy:manage", "timetable:manage"]);
   const levelMeta = getUserLevelMeta(user || { role: effectiveRole });
   const levelTooltip = [
     user?.name,
@@ -64,7 +83,9 @@ function AppShell({
   const [unreadCount, setUnreadCount] = useState(0);
   const notifWrapRef = useRef(null);
 
-  const canUseNotifications = userRole === "student" || userRole === "faculty";
+  const canUseNotifications =
+    (userRole === "student" || userRole === "faculty") &&
+    canAny(userObj, ["notifications:read"]);
   const notifApiBase =
     userRole === "faculty"
       ? "/api/faculty/notifications"
@@ -166,7 +187,7 @@ function AppShell({
           </button>
 
           <nav className="topbar-nav" aria-label="Main navigation">
-            {(userRole === "student" || userRole === "faculty") && (
+            {canDashboard && (
               <button
                 type="button"
                 className={`topbar-nav-btn ${isDashboard ? "active" : ""}`}
@@ -176,23 +197,27 @@ function AppShell({
                 Dashboard
               </button>
             )}
-            <button
-              type="button"
-              className={`topbar-nav-btn ${isAttendance ? "active" : ""}`}
-              aria-current={isAttendance ? "page" : undefined}
-              onClick={() => onNavigate(userRole === "admin" ? homePath : "/attendance")}
-            >
-              Attendance
-            </button>
-            <button
-              type="button"
-              className={`topbar-nav-btn ${isIca ? "active" : ""}`}
-              aria-current={isIca ? "page" : undefined}
-              onClick={() => onNavigate("/ica")}
-            >
-              ICA
-            </button>
-            {(userRole === "faculty" || userRole === "student") && (
+            {canAttendance && (
+              <button
+                type="button"
+                className={`topbar-nav-btn ${isAttendance ? "active" : ""}`}
+                aria-current={isAttendance ? "page" : undefined}
+                onClick={() => onNavigate(userRole === "admin" ? homePath : "/attendance")}
+              >
+                Attendance
+              </button>
+            )}
+            {canIca && (
+              <button
+                type="button"
+                className={`topbar-nav-btn ${isIca ? "active" : ""}`}
+                aria-current={isIca ? "page" : undefined}
+                onClick={() => onNavigate("/ica")}
+              >
+                ICA
+              </button>
+            )}
+            {canCalendar && (
               <button
                 type="button"
                 className={`topbar-nav-btn ${isCalendar ? "active" : ""}`}
@@ -204,23 +229,27 @@ function AppShell({
             )}
             {userRole === "admin" && (
               <>
-                <button
-                  type="button"
-                  className={`topbar-nav-btn ${isGraph ? "active" : ""}`}
-                  aria-current={isGraph ? "page" : undefined}
-                  onClick={() => onNavigate("/admin/graph")}
-                >
-                  Graph
-                </button>
-                <button
-                  type="button"
-                  className={`topbar-nav-btn ${isHierarchy ? "active" : ""}`}
-                  aria-current={isHierarchy ? "page" : undefined}
-                  onClick={() => onNavigate("/admin/hierarchy")}
-                >
-                  Hierarchy
-                </button>
-                {!isSuperAdmin && (
+                {canHierarchy && (
+                  <button
+                    type="button"
+                    className={`topbar-nav-btn ${isGraph ? "active" : ""}`}
+                    aria-current={isGraph ? "page" : undefined}
+                    onClick={() => onNavigate("/admin/graph")}
+                  >
+                    Graph
+                  </button>
+                )}
+                {canHierarchy && (
+                  <button
+                    type="button"
+                    className={`topbar-nav-btn ${isHierarchy ? "active" : ""}`}
+                    aria-current={isHierarchy ? "page" : undefined}
+                    onClick={() => onNavigate("/admin/hierarchy")}
+                  >
+                    Hierarchy
+                  </button>
+                )}
+                {canProgrammes && (
                   <button
                     type="button"
                     className={`topbar-nav-btn ${isProgrammes ? "active" : ""}`}

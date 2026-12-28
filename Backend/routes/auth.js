@@ -4,6 +4,7 @@ const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { User, StudentAcademicRecord } = require("../models");
 const { requireAuth, JWT_SECRET } = require("../middleware/auth");
+const { resolvePermissionsForUser } = require("../utils/rbacCache");
 const mailer = require("../utils/mailer");
 const { logger } = require("../utils/logger");
 
@@ -64,13 +65,14 @@ function safeHashEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function formatUser(user) {
+function formatUser(user, permissions) {
   return {
     id: user._id,
     sapId: user.sapId,
     email: user.email,
     role: user.role,
     adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
+    roleId: user.roleId ? String(user.roleId) : null,
     organizationId: user.organizationId || null,
     institutionId: user.institutionId || null,
     collegeId: user.collegeId || null,
@@ -80,6 +82,7 @@ function formatUser(user) {
     programmeId: user.programmeId,
     designation: user.designation,
     lastLoginAt: user.lastLoginAt,
+    permissions: Array.from(permissions || []),
   };
 }
 
@@ -190,6 +193,8 @@ router.post("/login", async (req, res) => {
     user.lastLoginAt = new Date();
     await user.save();
 
+    const { permissions } = await resolvePermissionsForUser(user);
+
     const token = jwt.sign(
       {
         userId: user._id,
@@ -207,7 +212,7 @@ router.post("/login", async (req, res) => {
       role: user.role,
       adminType: user.adminType || null,
     });
-    return res.json({ token, user: formatUser(user) });
+    return res.json({ token, user: formatUser(user, permissions) });
   } catch (err) {
     logger.error("Login error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
@@ -435,7 +440,7 @@ router.get("/me", requireAuth, async (req, res) => {
       return res.status(401).json({ message: "User not found or inactive" });
     }
 
-    return res.json({ user: formatUser(user) });
+    return res.json({ user: formatUser(user, req.user.permissions) });
   } catch (err) {
     logger.error("Auth check error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
@@ -467,7 +472,7 @@ router.get("/profile", requireAuth, async (req, res) => {
     }
 
     return res.json({
-      user: formatUser(user),
+      user: formatUser(user, req.user.permissions),
       academicRecord: academicRecord
         ? {
             academicYear: academicRecord.academicYear,

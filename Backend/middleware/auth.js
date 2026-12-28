@@ -2,6 +2,7 @@ const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
 const { User } = require("../models");
 const { logger } = require("../utils/logger");
+const { resolvePermissionsForUser } = require("../utils/rbacCache");
 
 const JWT_SECRET = process.env.JWT_SECRET;
 if (!JWT_SECRET || !String(JWT_SECRET).trim()) {
@@ -56,7 +57,7 @@ async function requireAuth(req, res, next) {
 
   try {
     const user = await User.findById(payload.userId)
-      .select("sapId role adminType organizationId institutionId collegeId programmeId isActive isDeleted +tokenVersion")
+      .select("sapId role adminType roleId organizationId institutionId collegeId programmeId isActive isDeleted +tokenVersion")
       .lean();
 
     if (!user || !user.isActive || user.isDeleted) {
@@ -80,12 +81,16 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ message: "Session expired. Please log in again." });
     }
 
+    const { roleId, permissions } = await resolvePermissionsForUser(user);
+
     req.user = {
       ...payload,
       userId: String(user._id),
       sapId: user.sapId,
       role: user.role,
       adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
+      roleId,
+      permissions,
       organizationId: user.organizationId ? String(user.organizationId) : null,
       institutionId: user.institutionId ? String(user.institutionId) : null,
       collegeId: user.collegeId ? String(user.collegeId) : null,

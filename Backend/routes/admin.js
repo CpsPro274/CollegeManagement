@@ -17,6 +17,7 @@ const {
   TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
+const { requirePermission, requireAnyPermission } = require("../middleware/rbac");
 const { resolveAdminScope } = require("../middleware/adminScope");
 const { emitToUsers } = require("../utils/sseBus");
 const { logger } = require("../utils/logger");
@@ -410,8 +411,14 @@ function registerStandardCrud({
   maxLimit = 1000,
   beforeCreate = null,
   beforeUpdate = null,
+  transformItem = null,
+  readPermission = "hierarchy:read",
+  writePermission = "hierarchy:manage",
 }) {
-  router.get(path, async (req, res) => {
+  const readGuard = requireAnyPermission([readPermission, writePermission]);
+  const writeGuard = requirePermission(writePermission);
+
+  router.get(path, readGuard, async (req, res) => {
     try {
       const pagination = parsePagination(req.query, limit, maxLimit);
       if (pagination.error) {
@@ -427,8 +434,9 @@ function registerStandardCrud({
         Model.countDocuments(filter),
         q.lean(),
       ]);
+      const mappedItems = transformItem ? items.map(transformItem) : items;
       return res.json({
-        items,
+        items: mappedItems,
         total,
         page: pagination.page,
         limit: pagination.limit,
@@ -439,7 +447,7 @@ function registerStandardCrud({
     }
   });
 
-  router.post(path, async (req, res) => {
+  router.post(path, writeGuard, async (req, res) => {
     try {
       let payload = pickFields(req.body || {}, allowedFields);
       assertWriteScope(req.adminScope, path, payload);
@@ -455,7 +463,7 @@ function registerStandardCrud({
     }
   });
 
-  router.patch(`${path}/:id`, async (req, res) => {
+  router.patch(`${path}/:id`, writeGuard, async (req, res) => {
     try {
       if (!isValidObjectId(req.params.id)) {
         return res.status(400).json({ message: `Invalid ${label} id` });
@@ -482,7 +490,7 @@ function registerStandardCrud({
     }
   });
 
-  router.delete(`${path}/:id`, async (req, res) => {
+  router.delete(`${path}/:id`, writeGuard, async (req, res) => {
     try {
       if (!isValidObjectId(req.params.id)) {
         return res.status(400).json({ message: `Invalid ${label} id` });
@@ -498,7 +506,7 @@ function registerStandardCrud({
     }
   });
 
-  router.post(`${path}/:id/restore`, async (req, res) => {
+  router.post(`${path}/:id/restore`, writeGuard, async (req, res) => {
     try {
       if (!isValidObjectId(req.params.id)) {
         return res.status(400).json({ message: `Invalid ${label} id` });
@@ -516,7 +524,18 @@ function registerStandardCrud({
 }
 
 // GET /api/admin/overview
-router.get("/overview", async (req, res) => {
+router.get(
+  "/overview",
+  requireAnyPermission([
+    "hierarchy:read",
+    "hierarchy:manage",
+    "users:read",
+    "users:manage",
+    "attendance:read",
+    "ica:read",
+    "rbac:manage",
+  ]),
+  async (req, res) => {
   try {
     const models = [
       ["organizations", Organization],
@@ -552,7 +571,7 @@ router.get("/overview", async (req, res) => {
 });
 
 // USERS (custom password hashing + strict allowlist + safe projection)
-router.get("/users", async (req, res) => {
+router.get("/users", requireAnyPermission(["users:read", "users:manage"]), async (req, res) => {
   try {
     const pagination = parsePagination(req.query, 500, 1000);
     if (pagination.error) {
@@ -594,7 +613,7 @@ router.get("/users", async (req, res) => {
   }
 });
 
-router.post("/users", async (req, res) => {
+router.post("/users", requirePermission("users:manage"), async (req, res) => {
   try {
     const body = req.body || {};
     const { password } = body;
@@ -668,7 +687,7 @@ router.post("/users", async (req, res) => {
   }
 });
 
-router.patch("/users/:id", async (req, res) => {
+router.patch("/users/:id", requirePermission("users:manage"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid User id" });
@@ -768,7 +787,7 @@ router.patch("/users/:id", async (req, res) => {
   }
 });
 
-router.delete("/users/:id", async (req, res) => {
+router.delete("/users/:id", requirePermission("users:manage"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid User id" });
@@ -785,7 +804,7 @@ router.delete("/users/:id", async (req, res) => {
   }
 });
 
-router.post("/users/:id/restore", async (req, res) => {
+router.post("/users/:id/restore", requirePermission("users:manage"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid User id" });
@@ -880,6 +899,10 @@ registerStandardCrud({
     },
   ],
   sort: { programmeCode: 1 },
+  transformItem: (item) => ({
+    ...item,
+    ...getProgrammeCycleDefaults(item),
+  }),
   beforeCreate: async (payload) => {
     if (payload.collegeId === "") payload.collegeId = null;
     if (payload.hodId === "") payload.hodId = null;
@@ -916,6 +939,284 @@ registerStandardCrud({
     }
     return payload;
   },
+});
+
+const DEFAULT_TOTAL_SEMESTERS = 6;
+const DEFAULT_ACTIVE_SEMESTERS = [1, 3, 5];
+const DEFAULT_ACADEMIC_YEAR = "2026-27";
+
+function getProgrammeCycleDefaults(programme) {
+  const totalSemesters =
+    Number.isInteger(programme?.totalSemesters) && programme.totalSemesters >= 1
+      ? programme.totalSemesters
+      : DEFAULT_TOTAL_SEMESTERS;
+  const activeSemesters =
+    Array.isArray(programme?.activeSemesters) && programme.activeSemesters.length
+      ? [...programme.activeSemesters]
+      : [...DEFAULT_ACTIVE_SEMESTERS];
+  const currentAcademicYear = programme?.currentAcademicYear || DEFAULT_ACADEMIC_YEAR;
+  return { totalSemesters, activeSemesters, currentAcademicYear };
+}
+
+function isValidAcademicYearString(val) {
+  if (typeof val !== "string") return false;
+  const trimmed = val.trim();
+  if (!/^\d{4}-\d{2}$/.test(trimmed)) return false;
+  const [startStr, endStr] = trimmed.split("-");
+  return Number(endStr) === (Number(startStr) + 1) % 100;
+}
+
+async function loadScopedProgramme(req, id, { lean = false } = {}) {
+  if (!isValidObjectId(id)) {
+    throw httpError(400, "Invalid Programme id");
+  }
+  const q = Programme.findOne({ _id: id, isDeleted: { $ne: true } });
+  const programme = lean ? await q.lean() : await q;
+  if (!programme) {
+    throw httpError(404, "Programme not found");
+  }
+  if (!isProgrammeInScope(req.adminScope, String(programme._id))) {
+    throw httpError(403, "Programme is outside your admin scope");
+  }
+  return programme;
+}
+
+// GET /api/admin/programmes/:id/semester-cycle
+router.get(
+  "/programmes/:id/semester-cycle",
+  requireAnyPermission(["hierarchy:read", "hierarchy:manage"]),
+  async (req, res) => {
+  try {
+    const programme = await loadScopedProgramme(req, req.params.id, { lean: true });
+    const { totalSemesters, activeSemesters, currentAcademicYear } =
+      getProgrammeCycleDefaults(programme);
+
+    const countsAgg = await StudentAcademicRecord.aggregate([
+      {
+        $match: {
+          programmeId: programme._id,
+          status: "ACTIVE",
+          isDeleted: { $ne: true },
+        },
+      },
+      { $group: { _id: "$semester", count: { $sum: 1 } } },
+      { $sort: { _id: 1 } },
+    ]);
+
+    const studentCountsBySemester = {};
+    for (const row of countsAgg) {
+      studentCountsBySemester[row._id] = row.count;
+    }
+
+    return res.json({
+      programmeId: String(programme._id),
+      programmeCode: programme.programmeCode,
+      name: programme.name,
+      totalSemesters,
+      activeSemesters,
+      currentAcademicYear,
+      semesterHistory: Array.isArray(programme.semesterHistory) ? programme.semesterHistory : [],
+      studentCountsBySemester,
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to load programme semester cycle");
+  }
+});
+
+// PUT /api/admin/programmes/:id/semester-cycle
+router.put(
+  "/programmes/:id/semester-cycle",
+  requirePermission("hierarchy:manage"),
+  async (req, res) => {
+  try {
+    const programme = await loadScopedProgramme(req, req.params.id);
+    const body = req.body || {};
+
+    let totalSemesters =
+      Number.isInteger(programme.totalSemesters) && programme.totalSemesters >= 1
+        ? programme.totalSemesters
+        : DEFAULT_TOTAL_SEMESTERS;
+    if (body.totalSemesters !== undefined) {
+      const parsedTotal =
+        typeof body.totalSemesters === "number"
+          ? body.totalSemesters
+          : typeof body.totalSemesters === "string" && /^\d+$/.test(body.totalSemesters.trim())
+            ? Number(body.totalSemesters.trim())
+            : NaN;
+      if (!Number.isInteger(parsedTotal) || parsedTotal < 1 || parsedTotal > 16) {
+        return res.status(400).json({ message: "totalSemesters must be an integer between 1 and 16" });
+      }
+      totalSemesters = parsedTotal;
+    }
+
+    const rawActive =
+      body.activeSemesters === undefined ? [...DEFAULT_ACTIVE_SEMESTERS] : body.activeSemesters;
+    if (!Array.isArray(rawActive) || rawActive.length === 0) {
+      return res.status(400).json({ message: "activeSemesters must be a non-empty array" });
+    }
+    const parsedActive = [];
+    for (const entry of rawActive) {
+      const n =
+        typeof entry === "number"
+          ? entry
+          : typeof entry === "string" && /^\d+$/.test(entry.trim())
+            ? Number(entry.trim())
+            : NaN;
+      if (!Number.isInteger(n) || n < 1 || n > totalSemesters) {
+        return res.status(400).json({
+          message: `Each semester in activeSemesters must be an integer between 1 and ${totalSemesters}`,
+        });
+      }
+      parsedActive.push(n);
+    }
+    if (new Set(parsedActive).size !== parsedActive.length) {
+      return res.status(400).json({ message: "activeSemesters must contain unique integers" });
+    }
+    const activeSemesters = [...parsedActive].sort((a, b) => a - b);
+
+    let academicYear = programme.currentAcademicYear || DEFAULT_ACADEMIC_YEAR;
+    if (body.currentAcademicYear !== undefined && body.currentAcademicYear !== "") {
+      const trimmedYear = String(body.currentAcademicYear).trim();
+      if (!isValidAcademicYearString(trimmedYear)) {
+        return res
+          .status(400)
+          .json({ message: "currentAcademicYear must follow YYYY-YY format (e.g. 2026-27)" });
+      }
+      academicYear = trimmedYear;
+    }
+
+    programme.totalSemesters = totalSemesters;
+    programme.activeSemesters = activeSemesters;
+    programme.currentAcademicYear = academicYear;
+    if (!Array.isArray(programme.semesterHistory)) {
+      programme.semesterHistory = [];
+    }
+    programme.semesterHistory.push({
+      academicYear,
+      semesters: activeSemesters,
+      action: "SET_START",
+      changedAt: new Date(),
+      changedBy: req.user.userId,
+    });
+    await programme.save();
+
+    logger.audit("admin.programme.semester_cycle.set", req, {
+      targetId: String(programme._id),
+      totalSemesters,
+      activeSemesters,
+      currentAcademicYear: academicYear,
+    });
+
+    return res.json({
+      programmeId: String(programme._id),
+      programmeCode: programme.programmeCode,
+      name: programme.name,
+      totalSemesters: programme.totalSemesters,
+      activeSemesters: programme.activeSemesters,
+      currentAcademicYear: programme.currentAcademicYear,
+      semesterHistory: programme.semesterHistory,
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to update programme semester cycle");
+  }
+});
+
+// POST /api/admin/programmes/:id/advance-semester
+router.post(
+  "/programmes/:id/advance-semester",
+  requirePermission("hierarchy:manage"),
+  async (req, res) => {
+  try {
+    const programme = await loadScopedProgramme(req, req.params.id);
+    const body = req.body || {};
+
+    let nextAcademicYear = null;
+    if (body.nextAcademicYear !== undefined && body.nextAcademicYear !== "") {
+      const trimmedYear = String(body.nextAcademicYear).trim();
+      if (!isValidAcademicYearString(trimmedYear)) {
+        return res
+          .status(400)
+          .json({ message: "nextAcademicYear must follow YYYY-YY format (e.g. 2026-27)" });
+      }
+      nextAcademicYear = trimmedYear;
+    }
+
+    const promoteStudents = body.promoteStudents !== false;
+    const { totalSemesters, activeSemesters: previousSemesters, currentAcademicYear } =
+      getProgrammeCycleDefaults(programme);
+    const nextSemesters = previousSemesters
+      .map((s) => (s >= totalSemesters ? 1 : s + 1))
+      .sort((a, b) => a - b);
+
+    let passedOutCount = 0;
+    let promotedCount = 0;
+    if (promoteStudents) {
+      const passedOutRes = await StudentAcademicRecord.updateMany(
+        {
+          programmeId: programme._id,
+          status: "ACTIVE",
+          isDeleted: { $ne: true },
+          semester: { $gte: totalSemesters },
+        },
+        { $set: { status: "PASSED_OUT" } }
+      );
+      passedOutCount = passedOutRes.modifiedCount ?? 0;
+
+      const promoteUpdate = { $inc: { semester: 1 } };
+      if (nextAcademicYear) {
+        promoteUpdate.$set = { academicYear: nextAcademicYear };
+      }
+      const promotedRes = await StudentAcademicRecord.updateMany(
+        {
+          programmeId: programme._id,
+          status: "ACTIVE",
+          isDeleted: { $ne: true },
+          semester: { $lt: totalSemesters },
+        },
+        promoteUpdate
+      );
+      promotedCount = promotedRes.modifiedCount ?? 0;
+    }
+
+    const historyAcademicYear = nextAcademicYear || currentAcademicYear;
+    programme.activeSemesters = nextSemesters;
+    if (nextAcademicYear) {
+      programme.currentAcademicYear = nextAcademicYear;
+    }
+    if (!Array.isArray(programme.semesterHistory)) {
+      programme.semesterHistory = [];
+    }
+    programme.semesterHistory.push({
+      academicYear: historyAcademicYear,
+      semesters: nextSemesters,
+      action: "ADVANCE",
+      changedAt: new Date(),
+      changedBy: req.user.userId,
+    });
+    await programme.save();
+
+    logger.audit("admin.programme.semester_cycle.advance", req, {
+      targetId: String(programme._id),
+      previousSemesters,
+      activeSemesters: nextSemesters,
+      currentAcademicYear: programme.currentAcademicYear || historyAcademicYear,
+      promotedCount,
+      passedOutCount,
+    });
+
+    return res.json({
+      programmeId: String(programme._id),
+      previousSemesters,
+      activeSemesters: nextSemesters,
+      totalSemesters,
+      currentAcademicYear: programme.currentAcademicYear || historyAcademicYear,
+      promotedCount,
+      passedOutCount,
+      semesterHistory: programme.semesterHistory,
+    });
+  } catch (err) {
+    return handleError(res, err, "Failed to advance programme semester");
+  }
 });
 
 registerStandardCrud({
@@ -1028,7 +1329,7 @@ registerStandardCrud({
   },
 });
 
-router.post("/allocations/:id/reassign", async (req, res) => {
+router.post("/allocations/:id/reassign", requirePermission("hierarchy:manage"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid allocation id" });
@@ -1146,7 +1447,7 @@ registerStandardCrud({
   },
 });
 
-router.post("/academic-records/move-student", async (req, res) => {
+router.post("/academic-records/move-student", requirePermission("hierarchy:manage"), async (req, res) => {
   try {
     const { recordId, division, batch, semester, academicYear, programmeId, status } = req.body || {};
     if (!recordId) return res.status(400).json({ message: "recordId is required" });
@@ -1338,6 +1639,8 @@ registerStandardCrud({
   path: "/attendance",
   Model: AttendanceSession,
   label: "Attendance Session",
+  readPermission: "attendance:read",
+  writePermission: "hierarchy:manage",
   allowedFields: ATTENDANCE_ALLOWED_FIELDS,
   populate: [
     { path: "teacherId", select: "sapId name" },
@@ -1403,6 +1706,8 @@ registerStandardCrud({
   path: "/ica",
   Model: Ica,
   label: "ICA Record",
+  readPermission: "ica:read",
+  writePermission: "hierarchy:manage",
   allowedFields: ICA_ALLOWED_FIELDS,
   populate: [
     { path: "studentId", select: "sapId name" },
@@ -1463,7 +1768,7 @@ registerStandardCrud({
 });
 
 // GET /api/admin/graph — Relationship graph: Organizations -> Institutions -> Colleges -> Programmes -> Subjects -> Teachers -> Batches/Students
-router.get("/graph", async (req, res) => {
+router.get("/graph", requireAnyPermission(["hierarchy:read", "hierarchy:manage"]), async (req, res) => {
   try {
     const activeFilter = { isDeleted: { $ne: true } };
 
@@ -1686,7 +1991,7 @@ router.get("/graph", async (req, res) => {
   }
 });
 
-router.get("/hierarchy/children", async (req, res) => {
+router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hierarchy:manage"]), async (req, res) => {
   try {
     const tier = String(req.query.tier || "root").trim();
     const parentId = req.query.parentId ? String(req.query.parentId).trim() : "";
@@ -1964,7 +2269,7 @@ function isProgrammeInScope(adminScope, programmeIdStr) {
 }
 
 // GET /api/admin/timetable
-router.get("/timetable", async (req, res) => {
+router.get("/timetable", requireAnyPermission(["timetable:read", "timetable:manage"]), async (req, res) => {
   try {
     const scopeFilter = getScopeFilter(req.adminScope, "programmes");
     const filter = { isDeleted: { $ne: true } };
@@ -2018,7 +2323,7 @@ router.get("/timetable", async (req, res) => {
 });
 
 // POST /api/admin/timetable/bulk
-router.post("/timetable/bulk", async (req, res) => {
+router.post("/timetable/bulk", requirePermission("timetable:manage"), async (req, res) => {
   try {
     const { rows, mode = "replace" } = req.body || {};
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -2316,7 +2621,7 @@ router.post("/timetable/bulk", async (req, res) => {
 });
 
 // DELETE /api/admin/timetable/:id
-router.delete("/timetable/:id", async (req, res) => {
+router.delete("/timetable/:id", requirePermission("timetable:manage"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid timetable slot id" });

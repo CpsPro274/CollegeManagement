@@ -1,5 +1,7 @@
 import { Suspense, lazy, useCallback, useEffect, useState } from "react";
 import AppShell from "./components/AppShell";
+import { canAny } from "./utils/rbac";
+import { subscribeToEvents } from "./utils/sse";
 import "./App.css";
 
 const AdminGraph = lazy(() => import("./pages/AdminGraph"));
@@ -83,8 +85,16 @@ function App() {
       .then(({ ok, status, body }) => {
         if (!active) return;
         if (ok && body.user) {
+          const userWithPerms = {
+            ...body.user,
+            ...(Array.isArray(body.user.permissions)
+              ? {}
+              : Array.isArray(body.permissions)
+                ? { permissions: body.permissions }
+                : {}),
+          };
           setToken(savedToken);
-          setUser(body.user);
+          setUser(userWithPerms);
           setSessionError("");
           const nextHome = body.user.role === "admin" ? "/admin" : "/";
           if (
@@ -168,10 +178,48 @@ function App() {
     }
   }, [checkingSession, sessionError, user, currentPath]);
 
-  function handleLoginSuccess({ token: newToken, user: loggedInUser }) {
+  // Subscribe to live RBAC updates so permission changes apply without re-login
+  const isAuthenticated = Boolean(user);
+  useEffect(() => {
+    if (!token || !isAuthenticated) return undefined;
+    const unsubscribe = subscribeToEvents(token, {
+      rbac_update: () => {
+        fetch("/api/auth/me", {
+          headers: { Authorization: `Bearer ${token}` },
+        })
+          .then(async (res) => (res.ok ? res.json().catch(() => null) : null))
+          .then((body) => {
+            if (!body?.user) return;
+            const userWithPerms = {
+              ...body.user,
+              ...(Array.isArray(body.user.permissions)
+                ? {}
+                : Array.isArray(body.permissions)
+                  ? { permissions: body.permissions }
+                  : {}),
+            };
+            setUser(userWithPerms);
+          })
+          .catch(() => {});
+      },
+    });
+    return unsubscribe;
+  }, [token, isAuthenticated]);
+
+  function handleLoginSuccess({ token: newToken, user: loggedInUser, permissions }) {
+    const userWithPerms = loggedInUser
+      ? {
+          ...loggedInUser,
+          ...(Array.isArray(loggedInUser.permissions)
+            ? {}
+            : Array.isArray(permissions)
+              ? { permissions }
+              : {}),
+        }
+      : null;
     localStorage.setItem(TOKEN_KEY, newToken);
     setToken(newToken);
-    setUser(loggedInUser);
+    setUser(userWithPerms);
     setSessionError("");
     navigate(loggedInUser?.role === "admin" ? "/admin" : "/", { replace: true });
   }
@@ -250,20 +298,48 @@ function App() {
       ? homePath
       : currentPath;
 
+  const renderAccessDenied = (
+    reason = "You do not have permission to view this page."
+  ) => (
+    <div className="dashboard-shell">
+      <div className="welcome-card">
+        <span className="role-pill">ACCESS DENIED</span>
+        <h1>Access Denied</h1>
+        <p>{reason}</p>
+        <div className="welcome-actions">
+          <button
+            type="button"
+            className="app-action-btn"
+            onClick={() => navigate(homePath, { replace: true })}
+          >
+            Return to Dashboard
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+
   let content;
   if (effectivePath === "/profile") {
     content = (
       <ProfilePage user={user} token={token} onBack={() => navigate(homePath)} />
     );
   } else if (effectivePath === "/ica") {
-    content = (
+    content = canAny(user, ["ica:read", "ica:write"]) ? (
       <IcaPage user={user} token={token} onGoAttendance={() => navigate(homePath)} />
+    ) : (
+      renderAccessDenied()
     );
   } else if (
     effectivePath === "/calendar" &&
     (user.role === "faculty" || user.role === "student")
   ) {
-    content = (
+    content = canAny(user, [
+      "timetable:read",
+      "tests:read",
+      "tests:create",
+      "tests:attempt",
+    ]) ? (
       <CalendarPage
         user={user}
         token={token}
@@ -272,19 +348,33 @@ function App() {
           navigate("/attendance");
         }}
       />
+    ) : (
+      renderAccessDenied()
     );
   } else if (user.role === "admin" && effectivePath === "/admin/graph") {
-    content = <AdminGraph token={token} onNavigate={navigate} />;
+    content = canAny(user, ["hierarchy:read", "hierarchy:manage"]) ? (
+      <AdminGraph token={token} onNavigate={navigate} />
+    ) : (
+      renderAccessDenied()
+    );
   } else if (user.role === "admin" && effectivePath === "/admin/hierarchy") {
-    content = <AdminHierarchy user={user} token={token} onNavigate={navigate} />;
+    content = canAny(user, ["hierarchy:read", "hierarchy:manage"]) ? (
+      <AdminHierarchy user={user} token={token} onNavigate={navigate} />
+    ) : (
+      renderAccessDenied()
+    );
   } else if (
     user.role === "admin" &&
     (effectivePath === "/admin" ||
       ((user.adminType || "super_admin") !== "super_admin" &&
         (effectivePath === "/admin/program" || effectivePath === "/admin/programs")))
   ) {
-    const isProgrammesPage = effectivePath === "/admin/program" || effectivePath === "/admin/programs";
-    content = (
+    const isProgrammesPage =
+      effectivePath === "/admin/program" || effectivePath === "/admin/programs";
+    const allowed = isProgrammesPage
+      ? canAny(user, ["hierarchy:read", "hierarchy:manage", "timetable:manage"])
+      : canAny(user, ["users:read", "users:manage", "attendance:read", "rbac:manage"]);
+    content = allowed ? (
       <AdminPage
         key={isProgrammesPage ? "admin-program" : "admin-main"}
         user={user}
@@ -292,9 +382,17 @@ function App() {
         onNavigate={navigate}
         programmesOnly={isProgrammesPage}
       />
+    ) : (
+      renderAccessDenied()
     );
   } else if (user.role === "faculty" && effectivePath === "/") {
-    content = (
+    content = canAny(user, [
+      "attendance:read",
+      "attendance:mark",
+      "ica:read",
+      "tests:read",
+      "timetable:read",
+    ]) ? (
       <FacultyHomeDashboard
         user={user}
         onNavigate={navigate}
@@ -303,19 +401,40 @@ function App() {
           navigate("/attendance");
         }}
       />
+    ) : (
+      renderAccessDenied()
     );
   } else if (user.role === "faculty" && effectivePath === "/attendance") {
-    content = (
+    content = canAny(user, [
+      "attendance:read",
+      "attendance:mark",
+      "attendance:update",
+    ]) ? (
       <FacultyDashboard
         token={token}
         initialPrefill={attendancePrefill}
         onConsumePrefill={() => setAttendancePrefill(null)}
       />
+    ) : (
+      renderAccessDenied()
     );
   } else if (user.role === "student" && effectivePath === "/") {
-    content = <StudentHomeDashboard user={user} onNavigate={navigate} />;
+    content = canAny(user, [
+      "attendance:read",
+      "ica:read",
+      "tests:read",
+      "timetable:read",
+    ]) ? (
+      <StudentHomeDashboard user={user} onNavigate={navigate} />
+    ) : (
+      renderAccessDenied()
+    );
   } else if (user.role === "student" && effectivePath === "/attendance") {
-    content = <StudentDashboard user={user} token={token} />;
+    content = canAny(user, ["attendance:read"]) ? (
+      <StudentDashboard user={user} token={token} />
+    ) : (
+      renderAccessDenied()
+    );
   } else {
     content = (
       <div className="dashboard-shell">

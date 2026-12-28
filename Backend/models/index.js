@@ -16,4 +16,7 @@ module.exports = {
   Question: require("./Question"),
   QuizAttempt: require("./QuizAttempt"),
   TimetableSlot: require("./TimetableSlot"),
+  Permission: require("./Permission"),
+  Role: require("./Role"),
+  RolePermission: require("./RolePermission"),
 };

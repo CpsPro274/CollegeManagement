@@ -15,6 +15,7 @@ const {
   TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
+const { requirePermission, requireAnyPermission } = require("../middleware/rbac");
 const { sendTestNotificationEmail } = require("../utils/mailer");
 const { emitToUsers } = require("../utils/sseBus");
 const { logger } = require("../utils/logger");
@@ -323,7 +324,16 @@ async function fetchTeacherDefaulters(teacherObjectId, { subjectId = null } = {}
 }
 
 // GET /api/faculty/dashboard
-router.get("/dashboard", async (req, res) => {
+router.get(
+  "/dashboard",
+  requireAnyPermission([
+    "attendance:read",
+    "ica:read",
+    "tests:read",
+    "timetable:read",
+    "notifications:read",
+  ]),
+  async (req, res) => {
   try {
     if (!isValidObjectId(req.user.userId)) {
       return res.status(400).json({ message: "Invalid user id" });
@@ -767,7 +777,7 @@ router.get("/dashboard", async (req, res) => {
 });
 
 // POST /api/faculty/notify-defaulters
-router.post("/notify-defaulters", async (req, res) => {
+router.post("/notify-defaulters", requirePermission("attendance:notify"), async (req, res) => {
   try {
     if (!isValidObjectId(req.user.userId)) {
       return res.status(400).json({ message: "Invalid user id" });
@@ -812,7 +822,10 @@ router.post("/notify-defaulters", async (req, res) => {
 });
 
 // GET /api/faculty/allocations
-router.get("/allocations", async (req, res) => {
+router.get(
+  "/allocations",
+  requireAnyPermission(["attendance:read", "ica:read", "tests:read"]),
+  async (req, res) => {
   try {
     const activeAllocations = await getActiveTeacherAllocations(req.user.userId);
 
@@ -846,7 +859,10 @@ router.get("/allocations", async (req, res) => {
 });
 
 // GET /api/faculty/roster?allocationId=...
-router.get("/roster", async (req, res) => {
+router.get(
+  "/roster",
+  requireAnyPermission(["attendance:read", "ica:read", "tests:read"]),
+  async (req, res) => {
   try {
     const { allocationId } = req.query;
     if (!allocationId) {
@@ -883,7 +899,7 @@ router.get("/roster", async (req, res) => {
 });
 
 // GET /api/faculty/attendance?allocationId=...
-router.get("/attendance", async (req, res) => {
+router.get("/attendance", requirePermission("attendance:read"), async (req, res) => {
   try {
     const { allocationId } = req.query;
     if (!allocationId) {
@@ -920,7 +936,7 @@ router.get("/attendance", async (req, res) => {
 });
 
 // POST /api/faculty/attendance
-router.post("/attendance", async (req, res) => {
+router.post("/attendance", requirePermission("attendance:mark"), async (req, res) => {
   try {
     const { allocationId, startTime, endTime, isExtra, records } = req.body || {};
 
@@ -1061,7 +1077,7 @@ router.post("/attendance", async (req, res) => {
 });
 
 // PATCH /api/faculty/attendance/:sessionId/student
-router.patch("/attendance/:sessionId/student", async (req, res) => {
+router.patch("/attendance/:sessionId/student", requirePermission("attendance:update"), async (req, res) => {
   try {
     const { sessionId } = req.params;
     const { studentId, isPresent } = req.body || {};
@@ -1121,7 +1137,7 @@ router.patch("/attendance/:sessionId/student", async (req, res) => {
 });
 
 // GET /api/faculty/defaulters
-router.get("/defaulters", async (req, res) => {
+router.get("/defaulters", requirePermission("attendance:read"), async (req, res) => {
   try {
     if (!isValidObjectId(req.user.userId)) {
       return res.status(400).json({ message: "Invalid user id" });
@@ -1136,7 +1152,7 @@ router.get("/defaulters", async (req, res) => {
 });
 
 // GET /api/faculty/ica?allocationId=...&examType=...
-router.get("/ica", async (req, res) => {
+router.get("/ica", requirePermission("ica:read"), async (req, res) => {
   try {
     const { allocationId, examType } = req.query;
     if (!allocationId || !examType) {
@@ -1198,7 +1214,7 @@ router.get("/ica", async (req, res) => {
 });
 
 // POST /api/faculty/ica/bulk
-router.post("/ica/bulk", async (req, res) => {
+router.post("/ica/bulk", requirePermission("ica:write"), async (req, res) => {
   try {
     const { allocationId, examType, maxMarks, records } = req.body || {};
     if (!allocationId || !examType || !Array.isArray(records) || records.length === 0) {
@@ -1418,7 +1434,7 @@ async function hasSubjectAllocation(teacherId, subjectId) {
 }
 
 // GET /api/faculty/question-bank?subjectId=...
-router.get("/question-bank", async (req, res) => {
+router.get("/question-bank", requirePermission("questions:read"), async (req, res) => {
   try {
     const { subjectId } = req.query;
     if (!isValidObjectId(subjectId)) {
@@ -1456,7 +1472,7 @@ router.get("/question-bank", async (req, res) => {
 });
 
 // POST /api/faculty/question-bank
-router.post("/question-bank", async (req, res) => {
+router.post("/question-bank", requirePermission("questions:write"), async (req, res) => {
   try {
     const { subjectId, questionText, options, correctOptionIndex, marks, topic } = req.body || {};
     if (!isValidObjectId(subjectId)) {
@@ -1502,7 +1518,7 @@ router.post("/question-bank", async (req, res) => {
 });
 
 // POST /api/faculty/question-bank/bulk
-router.post("/question-bank/bulk", async (req, res) => {
+router.post("/question-bank/bulk", requirePermission("questions:write"), async (req, res) => {
   try {
     const { subjectId, questions } = req.body || {};
     if (!isValidObjectId(subjectId)) {
@@ -1553,7 +1569,7 @@ router.post("/question-bank/bulk", async (req, res) => {
 });
 
 // DELETE /api/faculty/question-bank/:id
-router.delete("/question-bank/:id", async (req, res) => {
+router.delete("/question-bank/:id", requirePermission("questions:write"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid question id" });
@@ -1576,7 +1592,7 @@ router.delete("/question-bank/:id", async (req, res) => {
 });
 
 // GET /api/faculty/scheduled-tests
-router.get("/scheduled-tests", async (req, res) => {
+router.get("/scheduled-tests", requirePermission("tests:read"), async (req, res) => {
   try {
     const docs = await ScheduledTest.find({
       teacherId: req.user.userId,
@@ -1623,7 +1639,7 @@ router.get("/scheduled-tests", async (req, res) => {
 });
 
 // POST /api/faculty/scheduled-tests
-router.post("/scheduled-tests", async (req, res) => {
+router.post("/scheduled-tests", requirePermission("tests:create"), async (req, res) => {
   try {
     const {
       programmeId,
@@ -1798,7 +1814,7 @@ router.post("/scheduled-tests", async (req, res) => {
 });
 
 // PATCH /api/faculty/scheduled-tests/:id
-router.patch("/scheduled-tests/:id", async (req, res) => {
+router.patch("/scheduled-tests/:id", requirePermission("tests:create"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -1887,7 +1903,7 @@ router.patch("/scheduled-tests/:id", async (req, res) => {
 });
 
 // DELETE /api/faculty/scheduled-tests/:id
-router.delete("/scheduled-tests/:id", async (req, res) => {
+router.delete("/scheduled-tests/:id", requirePermission("tests:create"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -1926,7 +1942,7 @@ router.delete("/scheduled-tests/:id", async (req, res) => {
 });
 
 // POST /api/faculty/scheduled-tests/:id/publish
-router.post("/scheduled-tests/:id/publish", async (req, res) => {
+router.post("/scheduled-tests/:id/publish", requirePermission("tests:publish"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -1984,7 +2000,7 @@ router.post("/scheduled-tests/:id/publish", async (req, res) => {
 });
 
 // GET /api/faculty/scheduled-tests/:id/results
-router.get("/scheduled-tests/:id/results", async (req, res) => {
+router.get("/scheduled-tests/:id/results", requirePermission("tests:read"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -2059,7 +2075,10 @@ router.get("/scheduled-tests/:id/results", async (req, res) => {
 });
 
 // PATCH /api/faculty/scheduled-tests/:id/attendance-session
-router.patch("/scheduled-tests/:id/attendance-session", async (req, res) => {
+router.patch(
+  "/scheduled-tests/:id/attendance-session",
+  requireAnyPermission(["tests:create", "attendance:update"]),
+  async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -2145,7 +2164,7 @@ async function syncTestMarksToIca({ test, sessionDoc, teacherId }) {
 }
 
 // POST /api/faculty/scheduled-tests/:id/attendance
-router.post("/scheduled-tests/:id/attendance", async (req, res) => {
+router.post("/scheduled-tests/:id/attendance", requirePermission("attendance:mark"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -2237,7 +2256,7 @@ router.post("/scheduled-tests/:id/attendance", async (req, res) => {
 });
 
 // GET /api/faculty/timetable
-router.get("/timetable", async (req, res) => {
+router.get("/timetable", requirePermission("timetable:read"), async (req, res) => {
   try {
     const slots = await TimetableSlot.find({
       teacherId: req.user.userId,
@@ -2275,7 +2294,7 @@ router.get("/timetable", async (req, res) => {
 });
 
 // GET /api/faculty/notifications
-router.get("/notifications", async (req, res) => {
+router.get("/notifications", requirePermission("notifications:read"), async (req, res) => {
   try {
     await notifyEndedQuizzes({ teacherId: req.user.userId });
 
@@ -2305,7 +2324,7 @@ router.get("/notifications", async (req, res) => {
 });
 
 // PATCH /api/faculty/notifications/read-all
-router.patch("/notifications/read-all", async (req, res) => {
+router.patch("/notifications/read-all", requirePermission("notifications:update"), async (req, res) => {
   try {
     await Notification.updateMany(
       { recipientId: req.user.userId, isRead: false },
@@ -2318,7 +2337,7 @@ router.patch("/notifications/read-all", async (req, res) => {
 });
 
 // PATCH /api/faculty/notifications/:id/read
-router.patch("/notifications/:id/read", async (req, res) => {
+router.patch("/notifications/:id/read", requirePermission("notifications:update"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid notification id" });

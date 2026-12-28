@@ -30,6 +30,12 @@ const userSchema = new mongoose.Schema(
       enum: ["super_admin", "org_admin", "institute_admin", "college_admin"],
       default: null,
     },
+    roleId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: "Role",
+      default: null,
+      index: true,
+    },
     organizationId: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "Organization",

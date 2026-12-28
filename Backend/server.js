@@ -40,7 +40,7 @@ const configuredOrigins = (
 const defaultDevOrigins =
   process.env.NODE_ENV === "production"
     ? []
-    : ["http://localhost:5173", "http://10.200.128.69:5173", "http://127.0.0.1:5173", "http://10.200.129.87:5173" ,"http://10.200.129.132:5173"];
+    : ["http://localhost:5173", "http://10.200.128.195:5173","http://10.200.128.69:5173", "http://127.0.0.1:5173", "http://10.200.129.87:5173" ,"http://10.200.129.132:5173"];
 
 
 logger.info("Configured CORS origins", { count: configuredOrigins.length });
@@ -115,6 +115,7 @@ app.use("/api/faculty", facultyRoutes);
 app.use("/api/student", studentRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/events", eventsRoutes);
+app.use("/api/rbac", require("./routes/rbac"));
 
 // JSON 404 catch-all for unknown /api routes (Express 5 safe)
 app.use("/api", (req, res) => {

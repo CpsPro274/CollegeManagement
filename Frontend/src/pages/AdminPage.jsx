@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import TimetableUploadModal from "../components/TimetableUploadModal";
+import { can, canAny } from "../utils/rbac";
 import "./AdminPage.css";
 
 const TABS = [
@@ -15,7 +16,81 @@ const TABS = [
   { key: "enrollments", label: "Enrollments", endpoint: "/api/admin/enrollments" },
   { key: "attendance", label: "Attendance", endpoint: "/api/admin/attendance" },
   { key: "ica", label: "ICA", endpoint: "/api/admin/ica" },
+  { key: "rbac", label: "Roles & Permissions", endpoint: "/api/rbac/roles" },
 ];
+
+const RBAC_RESOURCE_ORDER = [
+  "attendance",
+  "ica",
+  "tests",
+  "questions",
+  "timetable",
+  "notifications",
+  "users",
+  "hierarchy",
+  "rbac",
+];
+
+const ROLE_APPLICABLE_PERMISSIONS = {
+  student: new Set([
+    "attendance:read",
+    "ica:read",
+    "tests:read",
+    "tests:attempt",
+    "timetable:read",
+    "notifications:read",
+    "notifications:update",
+  ]),
+  faculty: new Set([
+    "attendance:read",
+    "attendance:mark",
+    "attendance:update",
+    "attendance:notify",
+    "ica:read",
+    "ica:write",
+    "tests:read",
+    "tests:create",
+    "tests:publish",
+    "questions:read",
+    "questions:write",
+    "timetable:read",
+    "notifications:read",
+    "notifications:update",
+  ]),
+  org_admin: new Set([
+    "users:read",
+    "users:manage",
+    "hierarchy:read",
+    "hierarchy:manage",
+    "timetable:read",
+    "timetable:manage",
+    "attendance:read",
+    "ica:read",
+    "tests:read",
+  ]),
+  institute_admin: new Set([
+    "users:read",
+    "users:manage",
+    "hierarchy:read",
+    "hierarchy:manage",
+    "timetable:read",
+    "timetable:manage",
+    "attendance:read",
+    "ica:read",
+    "tests:read",
+  ]),
+  college_admin: new Set([
+    "users:read",
+    "users:manage",
+    "hierarchy:read",
+    "hierarchy:manage",
+    "timetable:read",
+    "timetable:manage",
+    "attendance:read",
+    "ica:read",
+    "tests:read",
+  ]),
+};
 
 const OVERVIEW_META = {
   organizations: { tab: "organizations", label: "Organizations" },
@@ -492,6 +567,53 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   const [organizationFilter, setOrganizationFilter] = useState("");
   const [academicYear, setAcademicYear] = useState("2026-27");
 
+  const canManageRbac = Boolean(
+    can(user, "rbac:manage") || (user?.role === "admin" && user?.adminType === "super_admin")
+  );
+  const canAccessTab = useCallback(
+    (tabKey) => {
+      if (tabKey === "users") return canAny(user, ["users:read", "users:manage"]);
+      if (tabKey === "attendance") return canAny(user, ["attendance:read", "hierarchy:manage"]);
+      if (tabKey === "ica") return canAny(user, ["ica:read", "hierarchy:manage"]);
+      if (tabKey === "rbac") return canManageRbac;
+      return canAny(user, ["hierarchy:read", "hierarchy:manage"]);
+    },
+    [user, canManageRbac]
+  );
+  const canManageActiveTab = useMemo(() => {
+    if (activeTab === "users") return can(user, "users:manage");
+    if (activeTab === "rbac") return canManageRbac;
+    return can(user, "hierarchy:manage");
+  }, [activeTab, user, canManageRbac]);
+
+  useEffect(() => {
+    if (programmesOnly || canAccessTab(activeTab)) return;
+    const firstAllowed = TABS.find((t) => canAccessTab(t.key));
+    if (firstAllowed && firstAllowed.key !== activeTab) {
+      setActiveTab(firstAllowed.key);
+      setPage(1);
+    }
+  }, [activeTab, canAccessTab, programmesOnly]);
+  const [rbacRoles, setRbacRoles] = useState([]);
+  const [rbacPermissions, setRbacPermissions] = useState([]);
+  const [rbacLoading, setRbacLoading] = useState(false);
+  const [selectedRoleId, setSelectedRoleId] = useState("");
+  const [selectedPermIds, setSelectedPermIds] = useState(() => new Set());
+  const [rbacSaving, setRbacSaving] = useState(false);
+  const [newRoleModal, setNewRoleModal] = useState(null);
+  const [assigningUserId, setAssigningUserId] = useState("");
+
+  // Semester Rotation state (Programmes tab)
+  const [semesterCycleProgId, setSemesterCycleProgId] = useState("");
+  const [semesterCycleData, setSemesterCycleData] = useState(null);
+  const [cycleLoading, setCycleLoading] = useState(false);
+  const [cycleSaving, setCycleSaving] = useState(false);
+  const [startSemestersInput, setStartSemestersInput] = useState("1, 3, 5");
+  const [cycleTotalSemesters, setCycleTotalSemesters] = useState(6);
+  const [cycleAcademicYear, setCycleAcademicYear] = useState("2026-27");
+  const [nextAcademicYear, setNextAcademicYear] = useState("");
+  const [promoteStudents, setPromoteStudents] = useState(true);
+
   useEffect(() => {
     if (!programmesOnly) return undefined;
     const onShortcut = (event) => {
@@ -573,6 +695,12 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
 
   useEffect(() => {
     let active = true;
+    if (activeTab === "rbac") {
+      setLoadedKey(requestKey);
+      return () => {
+        active = false;
+      };
+    }
     const tab = TABS.find((t) => t.key === activeTab);
     (async () => {
       try {
@@ -599,21 +727,120 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     };
   }, [activeTab, includeDeleted, page, requestKey, apiCall]);
 
-  const anyModalOpen = Boolean(editor || moveModal || reassignModal);
+  const loadRbacRoles = useCallback(async () => {
+    if (!canManageRbac) return [];
+    const res = await apiCall("/api/rbac/roles");
+    const rolesList = Array.isArray(res) ? res : res.roles || res.items || [];
+    setRbacRoles(rolesList);
+    return rolesList;
+  }, [apiCall, canManageRbac]);
+
+  useEffect(() => {
+    if (!canManageRbac) return undefined;
+    if (activeTab !== "rbac" && activeTab !== "users") return undefined;
+    let active = true;
+    (async () => {
+      if (activeTab === "rbac") setRbacLoading(true);
+      try {
+        if (activeTab === "rbac") {
+          const [rolesRes, permsRes] = await Promise.all([
+            apiCall("/api/rbac/roles"),
+            apiCall("/api/rbac/permissions"),
+          ]);
+          if (!active) return;
+          const rolesList = Array.isArray(rolesRes)
+            ? rolesRes
+            : rolesRes.roles || rolesRes.items || [];
+          const permsList = Array.isArray(permsRes)
+            ? permsRes
+            : permsRes.permissions || permsRes.items || [];
+          setRbacRoles(rolesList);
+          setRbacPermissions(permsList);
+          setSelectedRoleId((prev) =>
+            prev && rolesList.some((r) => r._id === prev) ? prev : rolesList[0]?._id || ""
+          );
+          setError("");
+        } else {
+          await loadRbacRoles();
+        }
+      } catch (err) {
+        if (active && activeTab === "rbac") setError(err.message);
+      } finally {
+        if (active && activeTab === "rbac") setRbacLoading(false);
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [activeTab, canManageRbac, apiCall, loadRbacRoles]);
+
+  const selectedRole = useMemo(
+    () => rbacRoles.find((r) => r._id === selectedRoleId) || null,
+    [rbacRoles, selectedRoleId]
+  );
+
+  useEffect(() => {
+    if (!selectedRole) {
+      setSelectedPermIds(new Set());
+      return;
+    }
+    const rawPerms = selectedRole.permissions || [];
+    const keyToId = new Map(rbacPermissions.map((p) => [p.key, p._id]));
+    const idSet = new Set(rbacPermissions.map((p) => p._id));
+    const next = new Set();
+    for (const entry of rawPerms) {
+      if (typeof entry === "string") {
+        if (idSet.has(entry)) next.add(entry);
+        else if (keyToId.has(entry)) next.add(keyToId.get(entry));
+      } else if (entry && typeof entry === "object") {
+        if (entry._id && idSet.has(entry._id)) next.add(entry._id);
+        else if (entry.key && keyToId.has(entry.key)) next.add(keyToId.get(entry.key));
+      }
+    }
+    setSelectedPermIds(next);
+  }, [selectedRole, rbacPermissions]);
+
+  const visiblePermissions = useMemo(() => {
+    const allowedSet = selectedRole ? ROLE_APPLICABLE_PERMISSIONS[selectedRole.code] : null;
+    if (!allowedSet) return rbacPermissions;
+    return rbacPermissions.filter((p) => allowedSet.has(p.key));
+  }, [rbacPermissions, selectedRole]);
+
+  const groupedPermissions = useMemo(() => {
+    const groups = new Map();
+    for (const p of visiblePermissions) {
+      const res = p.resource || "other";
+      if (!groups.has(res)) groups.set(res, []);
+      groups.get(res).push(p);
+    }
+    const orderedKeys = [
+      ...RBAC_RESOURCE_ORDER.filter((k) => groups.has(k)),
+      ...Array.from(groups.keys())
+        .filter((k) => !RBAC_RESOURCE_ORDER.includes(k))
+        .sort(),
+    ];
+    return orderedKeys.map((resource) => ({
+      resource,
+      permissions: groups.get(resource),
+    }));
+  }, [visiblePermissions]);
+
+  const anyModalOpen = Boolean(editor || moveModal || reassignModal || newRoleModal);
 
   useEffect(() => {
     if (!anyModalOpen) return;
     function onKeyDown(e) {
-      if (e.key === "Escape" && !saving) {
+      if (e.key === "Escape" && !saving && !rbacSaving) {
         setEditor(null);
         setMoveModal(null);
         setReassignModal(null);
+        setNewRoleModal(null);
         setModalError("");
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [anyModalOpen, saving]);
+  }, [anyModalOpen, saving, rbacSaving]);
 
   const currentTabMeta = TABS.find((t) => t.key === activeTab);
 
@@ -675,11 +902,289 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   );
 
   function closeModals() {
-    if (saving) return;
+    if (saving || rbacSaving) return;
     setEditor(null);
     setMoveModal(null);
     setReassignModal(null);
+    setNewRoleModal(null);
     setModalError("");
+  }
+
+  async function handleCreateRole(e) {
+    e.preventDefault();
+    if (!newRoleModal) return;
+    const name = String(newRoleModal.name || "").trim();
+    const rawCode = String(newRoleModal.code || "").trim();
+    const code = rawCode || name.toLowerCase().replace(/[^a-z0-9]+/g, "_").replace(/^_|_$/g, "");
+    if (!name || !code) {
+      setModalError("Role name and code are required.");
+      return;
+    }
+    setModalError("");
+    setError("");
+    setToast("");
+    setRbacSaving(true);
+    try {
+      const res = await apiCall("/api/rbac/roles", {
+        method: "POST",
+        body: JSON.stringify({
+          code,
+          name,
+          description: String(newRoleModal.description || "").trim(),
+        }),
+      });
+      const created = res.role || res;
+      const rolesList = await loadRbacRoles();
+      if (created?._id) setSelectedRoleId(created._id);
+      else if (rolesList.length) setSelectedRoleId(rolesList[rolesList.length - 1]._id);
+      setNewRoleModal(null);
+      setToast("Custom role created.");
+    } catch (err) {
+      setModalError(err.message);
+    } finally {
+      setRbacSaving(false);
+    }
+  }
+
+  async function handleToggleRoleActive(role) {
+    setError("");
+    setToast("");
+    setRbacSaving(true);
+    try {
+      await apiCall(`/api/rbac/roles/${role._id}`, {
+        method: "PATCH",
+        body: JSON.stringify({ isActive: !role.isActive }),
+      });
+      await loadRbacRoles();
+      setToast(`Role "${role.name}" ${role.isActive ? "deactivated" : "activated"}.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRbacSaving(false);
+    }
+  }
+
+  async function handleDeleteRole(role) {
+    if (role.isSystem) return;
+    if (!window.confirm(`Delete custom role "${role.name}"?`)) return;
+    setError("");
+    setToast("");
+    setRbacSaving(true);
+    try {
+      await apiCall(`/api/rbac/roles/${role._id}`, { method: "DELETE" });
+      const rolesList = await loadRbacRoles();
+      if (selectedRoleId === role._id) {
+        setSelectedRoleId(rolesList[0]?._id || "");
+      }
+      setToast(`Role "${role.name}" deleted.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRbacSaving(false);
+    }
+  }
+
+  function togglePermission(permId) {
+    setSelectedPermIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(permId)) next.delete(permId);
+      else next.add(permId);
+      return next;
+    });
+  }
+
+  function toggleResourcePermissions(perms) {
+    const allChecked = perms.every((p) => selectedPermIds.has(p._id));
+    setSelectedPermIds((prev) => {
+      const next = new Set(prev);
+      for (const p of perms) {
+        if (allChecked) next.delete(p._id);
+        else next.add(p._id);
+      }
+      return next;
+    });
+  }
+
+  async function handleSavePermissions() {
+    if (!selectedRole) return;
+    setError("");
+    setToast("");
+    setRbacSaving(true);
+    try {
+      const visibleIdSet = new Set(visiblePermissions.map((p) => p._id));
+      const permissionIds = Array.from(selectedPermIds).filter((id) => visibleIdSet.has(id));
+      const permissionKeys = visiblePermissions
+        .filter((p) => selectedPermIds.has(p._id))
+        .map((p) => p.key);
+      await apiCall(`/api/rbac/roles/${selectedRole._id}/permissions`, {
+        method: "PUT",
+        body: JSON.stringify({ permissionIds, permissionKeys }),
+      });
+      await loadRbacRoles();
+      setToast(`Permissions saved for "${selectedRole.name}".`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setRbacSaving(false);
+    }
+  }
+
+  const handleAssignUserRole = async (userId, roleId) => {
+    if (!roleId) return;
+    setError("");
+    setToast("");
+    setAssigningUserId(userId);
+    try {
+      await apiCall(`/api/rbac/users/${userId}/role`, {
+        method: "PATCH",
+        body: JSON.stringify({ roleId }),
+      });
+      setToast("User RBAC role updated.");
+      setReloadTick((n) => n + 1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setAssigningUserId("");
+    }
+  };
+
+  useEffect(() => {
+    if (activeTab !== "programmes") return;
+    const activeProgs = lookups.programmes.filter((p) => !p.isDeleted);
+    if (!activeProgs.length) return;
+    if (!semesterCycleProgId || !activeProgs.some((p) => p._id === semesterCycleProgId)) {
+      setSemesterCycleProgId(activeProgs[0]._id);
+    }
+  }, [activeTab, lookups.programmes, semesterCycleProgId]);
+
+  const loadSemesterCycle = useCallback(
+    async (progId) => {
+      if (!progId) {
+        setSemesterCycleData(null);
+        return;
+      }
+      setCycleLoading(true);
+      try {
+        const res = await apiCall(`/api/admin/programmes/${progId}/semester-cycle`);
+        setSemesterCycleData(res);
+        const sems = Array.isArray(res.activeSemesters) && res.activeSemesters.length
+          ? res.activeSemesters
+          : [1, 3, 5];
+        setStartSemestersInput(sems.join(", "));
+        setCycleTotalSemesters(Number(res.totalSemesters || 6));
+        setCycleAcademicYear(res.currentAcademicYear || "2026-27");
+      } catch {
+        const fallback = lookups.programmes.find((p) => p._id === progId);
+        if (fallback) {
+          const sems = Array.isArray(fallback.activeSemesters) && fallback.activeSemesters.length
+            ? fallback.activeSemesters
+            : [1, 3, 5];
+          setSemesterCycleData({
+            programmeId: fallback._id,
+            programmeCode: fallback.programmeCode,
+            name: fallback.name,
+            totalSemesters: fallback.totalSemesters || 6,
+            activeSemesters: sems,
+            currentAcademicYear: fallback.currentAcademicYear || "2026-27",
+            semesterHistory: fallback.semesterHistory || [],
+          });
+          setStartSemestersInput(sems.join(", "));
+          setCycleTotalSemesters(Number(fallback.totalSemesters || 6));
+          setCycleAcademicYear(fallback.currentAcademicYear || "2026-27");
+        }
+      } finally {
+        setCycleLoading(false);
+      }
+    },
+    [apiCall, lookups.programmes]
+  );
+
+  useEffect(() => {
+    if (activeTab !== "programmes" || !semesterCycleProgId) return undefined;
+    loadSemesterCycle(semesterCycleProgId);
+    return undefined;
+  }, [activeTab, semesterCycleProgId, loadSemesterCycle]);
+
+  async function handleSetStartingSemesters(e) {
+    e.preventDefault();
+    if (!semesterCycleProgId) return;
+    const total = Number(cycleTotalSemesters) || 6;
+    const parsed = Array.from(
+      new Set(
+        String(startSemestersInput || "")
+          .split(",")
+          .map((s) => Number(s.trim()))
+          .filter((n) => Number.isInteger(n) && n >= 1 && n <= total)
+      )
+    );
+    if (!parsed.length) {
+      setError(`Enter at least one valid semester between 1 and ${total}.`);
+      return;
+    }
+    setError("");
+    setToast("");
+    setCycleSaving(true);
+    try {
+      const res = await apiCall(
+        `/api/admin/programmes/${semesterCycleProgId}/semester-cycle`,
+        {
+          method: "PUT",
+          body: JSON.stringify({
+            activeSemesters: parsed,
+            totalSemesters: total,
+            currentAcademicYear: String(cycleAcademicYear || "").trim() || "2026-27",
+          }),
+        }
+      );
+      setSemesterCycleData(res);
+      setToast(`Starting semesters updated to Sem ${parsed.join(", ")}.`);
+      refreshAll();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCycleSaving(false);
+    }
+  }
+
+  async function handleAdvanceSemester() {
+    if (!semesterCycleProgId) return;
+    setError("");
+    setToast("");
+    setCycleSaving(true);
+    try {
+      const res = await apiCall(
+        `/api/admin/programmes/${semesterCycleProgId}/advance-semester`,
+        {
+          method: "POST",
+          body: JSON.stringify({
+            nextAcademicYear: String(nextAcademicYear || "").trim() || undefined,
+            promoteStudents: Boolean(promoteStudents),
+          }),
+        }
+      );
+      setSemesterCycleData((prev) => ({
+        ...(prev || {}),
+        ...res,
+      }));
+      if (Array.isArray(res.activeSemesters)) {
+        setStartSemestersInput(res.activeSemesters.join(", "));
+      }
+      if (res.currentAcademicYear) {
+        setCycleAcademicYear(res.currentAcademicYear);
+      }
+      setNextAcademicYear("");
+      const promoMsg = promoteStudents
+        ? ` Promoted ${res.promotedCount ?? 0} student(s), ${res.passedOutCount ?? 0} passed out.`
+        : "";
+      setToast(
+        `Rotated semesters to Sem ${(res.activeSemesters || []).join(", ")}.${promoMsg}`
+      );
+      refreshAll();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCycleSaving(false);
+    }
   }
 
   async function handleSoftDelete(id) {
@@ -1001,7 +1506,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       {programmesOnly ? (
         <header className="programs-heading">
           <div className="programs-heading-title"><span aria-hidden="true">⌂</span><div><h1>Programs</h1><p>{items.filter((item) => !item.isDeleted).length} records in all organizations</p></div></div>
-          <div className="programs-heading-actions"><div className="programs-view-toggle"><button type="button" onClick={() => onNavigate?.("/admin/graph")}>♧ &nbsp;Graph</button><button type="button" className={viewMode === "list" ? "selected" : ""} onClick={() => { setViewMode("list"); localStorage.setItem("admin_view_mode", "list"); }}>▤ &nbsp;Table</button><button type="button" className={viewMode === "grid" ? "selected" : ""} onClick={() => { setViewMode("grid"); localStorage.setItem("admin_view_mode", "grid"); }}>▦ &nbsp;Grid</button></div><button type="button" className="programs-create-btn" onClick={openCreate}>＋ New program</button></div>
+          <div className="programs-heading-actions"><div className="programs-view-toggle"><button type="button" onClick={() => onNavigate?.("/admin/graph")}>♧ &nbsp;Graph</button><button type="button" className={viewMode === "list" ? "selected" : ""} onClick={() => { setViewMode("list"); localStorage.setItem("admin_view_mode", "list"); }}>▤ &nbsp;Table</button><button type="button" className={viewMode === "grid" ? "selected" : ""} onClick={() => { setViewMode("grid"); localStorage.setItem("admin_view_mode", "grid"); }}>▦ &nbsp;Grid</button></div>{canManageActiveTab && <button type="button" className="programs-create-btn" onClick={openCreate}>＋ New program</button>}</div>
         </header>
       ) : overview && (
         <section className="admin-overview-banner" aria-label="Database overview">
@@ -1025,6 +1530,9 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             ) {
               return null;
             }
+            if (!canAccessTab(meta.tab)) {
+              return null;
+            }
             const isActive = activeTab === meta.tab;
             return (
               <button
@@ -1046,6 +1554,23 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               </button>
             );
           })}
+          {canManageRbac && (
+            <button
+              type="button"
+              aria-pressed={activeTab === "rbac"}
+              className={`admin-stat-chip ${activeTab === "rbac" ? "active" : ""}`}
+              onClick={() => {
+                setActiveTab("rbac");
+                setPage(1);
+                setSearch("");
+                setError("");
+                setToast("");
+              }}
+            >
+              <span className="stat-key">Roles &amp; Permissions</span>
+              <strong className="stat-val">{rbacRoles.length || "RBAC"}</strong>
+            </button>
+          )}
         </section>
       )}
 
@@ -1061,6 +1586,165 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       )}
 
       <section className={`admin-panel ${programmesOnly ? "programs-panel" : ""}`}>
+        {activeTab === "rbac" && canManageRbac && !programmesOnly ? (
+          <div className="rbac-layout">
+            <div className="rbac-roles-panel">
+              <div className="rbac-panel-header">
+                <div>
+                  <h2 className="rbac-panel-title">Roles</h2>
+                  <p className="rbac-panel-sub">Select a role to inspect or edit permissions</p>
+                </div>
+                <button
+                  type="button"
+                  className="admin-action-btn"
+                  onClick={() => {
+                    setModalError("");
+                    setNewRoleModal({ code: "", name: "", description: "" });
+                  }}
+                >
+                  + New Role
+                </button>
+              </div>
+              {rbacLoading ? (
+                <p className="admin-muted">Loading roles...</p>
+              ) : rbacRoles.length === 0 ? (
+                <p className="admin-muted">No roles found.</p>
+              ) : (
+                <div className="rbac-role-list" role="listbox" aria-label="RBAC Roles">
+                  {rbacRoles.map((role) => {
+                    const isSelected = role._id === selectedRoleId;
+                    const permCount =
+                      typeof role.permissionCount === "number"
+                        ? role.permissionCount
+                        : (role.permissions || []).length;
+                    return (
+                      <div
+                        key={role._id}
+                        className={`rbac-role-card ${isSelected ? "selected" : ""} ${
+                          role.isActive === false ? "inactive" : ""
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          className="rbac-role-select-btn"
+                          onClick={() => setSelectedRoleId(role._id)}
+                          aria-selected={isSelected}
+                        >
+                          <div className="rbac-role-top">
+                            <strong>{role.name}</strong>
+                            <span className={`pill ${role.isActive !== false ? "act" : "del"}`}>
+                              {role.isActive !== false ? "Active" : "Inactive"}
+                            </span>
+                          </div>
+                          <div className="rbac-role-meta">
+                            <code>{role.code}</code>
+                            <span>{role.isSystem ? "System" : "Custom"}</span>
+                            <span>{permCount} perms</span>
+                          </div>
+                          {role.description && (
+                            <p className="rbac-role-desc">{role.description}</p>
+                          )}
+                        </button>
+                        <div className="rbac-role-actions">
+                          {role.code !== "super_admin" && (
+                            <button
+                              type="button"
+                              className="mini-btn"
+                              disabled={rbacSaving}
+                              onClick={() => handleToggleRoleActive(role)}
+                            >
+                              {role.isActive !== false ? "Disable" : "Enable"}
+                            </button>
+                          )}
+                          {!role.isSystem && (
+                            <button
+                              type="button"
+                              className="mini-btn danger"
+                              disabled={rbacSaving}
+                              onClick={() => handleDeleteRole(role)}
+                            >
+                              Delete
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <div className="rbac-matrix-panel">
+              <div className="rbac-panel-header">
+                <div>
+                  <h2 className="rbac-panel-title">
+                    {selectedRole ? `Permissions: ${selectedRole.name}` : "Permission Matrix"}
+                  </h2>
+                  <p className="rbac-panel-sub">
+                    {selectedRole
+                      ? `${visiblePermissions.filter((p) => selectedPermIds.has(p._id)).length} of ${visiblePermissions.length} applicable permissions enabled`
+                      : "Choose a role from the list"}
+                  </p>
+                </div>
+                {selectedRole && (
+                  <button
+                    type="button"
+                    className="admin-action-btn"
+                    disabled={rbacSaving || rbacLoading}
+                    onClick={handleSavePermissions}
+                  >
+                    {rbacSaving ? "Saving..." : "Save Permissions"}
+                  </button>
+                )}
+              </div>
+              {rbacLoading ? (
+                <p className="admin-muted">Loading permissions...</p>
+              ) : !selectedRole ? (
+                <p className="admin-muted">Select a role to configure its permissions.</p>
+              ) : groupedPermissions.length === 0 ? (
+                <p className="admin-muted">No permissions available.</p>
+              ) : (
+                <div className="rbac-matrix-groups">
+                  {groupedPermissions.map(({ resource, permissions }) => {
+                    const allChecked = permissions.every((p) => selectedPermIds.has(p._id));
+                    return (
+                      <div key={resource} className="rbac-resource-group">
+                        <div className="rbac-resource-header">
+                          <span className="rbac-resource-title">{resource}</span>
+                          <button
+                            type="button"
+                            className="mini-btn"
+                            onClick={() => toggleResourcePermissions(permissions)}
+                          >
+                            {allChecked ? "Clear all" : "Select all"}
+                          </button>
+                        </div>
+                        <div className="rbac-perm-grid">
+                          {permissions.map((perm) => (
+                            <label
+                              key={perm._id}
+                              className="rbac-perm-checkbox"
+                              title={perm.description || perm.key}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedPermIds.has(perm._id)}
+                                onChange={() => togglePermission(perm._id)}
+                              />
+                              <span className="rbac-perm-action">{perm.action}</span>
+                              <span className="rbac-perm-key">{perm.key}</span>
+                            </label>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        ) : (
+        <>
         {programmesOnly && (
           <div className="programs-context-bar">
             <div className="programs-context-controls">
@@ -1160,10 +1844,176 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               Grid
             </button>
           </div>
-          <button type="button" className="admin-action-btn" onClick={openCreate}>
-            + Add {currentTabMeta.label}
-          </button>
+          {canManageActiveTab && (
+            <button type="button" className="admin-action-btn" onClick={openCreate}>
+              + Add {currentTabMeta.label}
+            </button>
+          )}
         </div>
+
+        {activeTab === "programmes" && activeProgrammes.length > 0 && (() => {
+          const curActive =
+            Array.isArray(semesterCycleData?.activeSemesters) &&
+            semesterCycleData.activeSemesters.length
+              ? semesterCycleData.activeSemesters
+              : [1, 3, 5];
+          const totalSem = Number(semesterCycleData?.totalSemesters || cycleTotalSemesters || 6);
+          const rotationSteps = curActive.map((s) =>
+            s >= totalSem ? `Sem ${s} → Passed Out (+ New Sem 1)` : `Sem ${s} → Sem ${s + 1}`
+          );
+          const historyList = [...(semesterCycleData?.semesterHistory || [])].reverse().slice(0, 5);
+          return (
+            <div className="semester-cycle-panel">
+              <div className="semester-cycle-header">
+                <div>
+                  <h2 className="semester-cycle-title">Semester Rotation (3-Class Cycle)</h2>
+                  <p className="semester-cycle-sub">
+                    Configure active semesters and rotate classes at the end of each term.
+                  </p>
+                </div>
+                <select
+                  className="semester-cycle-select"
+                  aria-label="Select programme for semester rotation"
+                  value={semesterCycleProgId}
+                  onChange={(e) => setSemesterCycleProgId(e.target.value)}
+                >
+                  {activeProgrammes.map((p) => (
+                    <option key={p._id} value={p._id}>
+                      {p.programmeCode} — {p.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {cycleLoading ? (
+                <p className="admin-muted">Loading semester cycle...</p>
+              ) : (
+                <>
+                  <div className="semester-cycle-summary">
+                    <div className="semester-pills-row">
+                      <span className="semester-summary-label">Active Classes:</span>
+                      {curActive.map((sem) => (
+                        <span key={sem} className="pill act semester-pill">
+                          Sem {sem}
+                        </span>
+                      ))}
+                    </div>
+                    <div className="semester-meta-badges">
+                      <span>
+                        Total Semesters: <strong>{totalSem}</strong>
+                      </span>
+                      <span>
+                        Academic Year:{" "}
+                        <strong>
+                          {semesterCycleData?.currentAcademicYear || cycleAcademicYear}
+                        </strong>
+                      </span>
+                    </div>
+                  </div>
+
+                  {canManageActiveTab && (
+                  <div className="semester-cycle-grid">
+                    <form className="semester-cycle-box" onSubmit={handleSetStartingSemesters}>
+                      <h3>Set Starting Semesters</h3>
+                      <div className="semester-form-row">
+                        <label>
+                          Active Semesters (comma-separated)
+                          <input
+                            value={startSemestersInput}
+                            onChange={(e) => setStartSemestersInput(e.target.value)}
+                            placeholder="1, 3, 5"
+                            required
+                          />
+                        </label>
+                        <label>
+                          Total Semesters
+                          <input
+                            type="number"
+                            min={2}
+                            max={10}
+                            value={cycleTotalSemesters}
+                            onChange={(e) => setCycleTotalSemesters(e.target.value)}
+                            required
+                          />
+                        </label>
+                        <label>
+                          Current Academic Year
+                          <input
+                            value={cycleAcademicYear}
+                            onChange={(e) => setCycleAcademicYear(e.target.value)}
+                            placeholder="2026-27"
+                            required
+                          />
+                        </label>
+                      </div>
+                      <button
+                        type="submit"
+                        className="admin-action-btn secondary"
+                        disabled={cycleSaving}
+                      >
+                        {cycleSaving ? "Saving..." : "Set Starting Semesters"}
+                      </button>
+                    </form>
+
+                    <div className="semester-cycle-box">
+                      <h3>End Semester &amp; Rotate (+1)</h3>
+                      <p className="semester-rotate-preview">
+                        {rotationSteps.join(" · ")}
+                      </p>
+                      <div className="semester-form-row">
+                        <label>
+                          Next Academic Year (optional)
+                          <input
+                            value={nextAcademicYear}
+                            onChange={(e) => setNextAcademicYear(e.target.value)}
+                            placeholder="e.g. 2027-28"
+                          />
+                        </label>
+                        <label className="semester-checkbox-label">
+                          <input
+                            type="checkbox"
+                            checked={promoteStudents}
+                            onChange={(e) => setPromoteStudents(e.target.checked)}
+                          />
+                          Promote active students
+                        </label>
+                      </div>
+                      <button
+                        type="button"
+                        className="admin-action-btn"
+                        disabled={cycleSaving}
+                        onClick={handleAdvanceSemester}
+                      >
+                        {cycleSaving ? "Rotating..." : "End Semester & Rotate (+1)"}
+                      </button>
+                    </div>
+                  </div>
+                  )}
+
+                  {historyList.length > 0 && (
+                    <div className="semester-history">
+                      <span className="semester-summary-label">Recent Semester History</span>
+                      <div className="semester-history-list">
+                        {historyList.map((entry, idx) => (
+                          <div key={`${entry.changedAt || idx}-${idx}`} className="semester-history-item">
+                            <span className={`pill ${entry.action === "ADVANCE" ? "act" : "del"}`}>
+                              {entry.action || "UPDATE"}
+                            </span>
+                            <strong>Sem {(entry.semesters || []).join(", ")}</strong>
+                            <span>{entry.academicYear || "—"}</span>
+                            <span className="admin-muted">
+                              {entry.changedAt ? new Date(entry.changedAt).toLocaleString() : ""}
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })()}
 
         {loading ? (
           <p className="admin-muted">Loading {currentTabMeta.label}...</p>
@@ -1259,9 +2109,29 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                     ))}
                   </div>
                   <div className="admin-grid-actions">
+                    {canManageActiveTab && (
+                    <>
                     <button type="button" className="mini-btn" onClick={() => openEdit(item)}>
                       Edit
                     </button>
+                    {activeTab === "users" && canManageRbac && !item.isDeleted && (
+                      <select
+                        className="rbac-user-role-select"
+                        aria-label={`Assign RBAC role for ${item.name}`}
+                        value={item.roleId?._id || item.roleId || ""}
+                        disabled={assigningUserId === item._id}
+                        onChange={(e) => handleAssignUserRole(item._id, e.target.value)}
+                      >
+                        <option value="">Assign RBAC Role...</option>
+                        {rbacRoles
+                          .filter((r) => !r.isDeleted && r.isActive !== false)
+                          .map((r) => (
+                            <option key={r._id} value={r._id}>
+                              {r.name} ({r.code})
+                            </option>
+                          ))}
+                      </select>
+                    )}
                     {activeTab === "academic" && !item.isDeleted && (
                       <button
                         type="button"
@@ -1315,6 +2185,8 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                         Restore
                       </button>
                     )}
+                    </>
+                    )}
                   </div>
                   </>
                   )}
@@ -1364,9 +2236,29 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                         <span className={`pill ${pillCls}`}>{label}</span>
                       </td>
                       <td className="cell-actions">
+                        {canManageActiveTab && (
+                        <>
                         <button type="button" className="mini-btn" onClick={() => openEdit(item)}>
                           Edit
                         </button>
+                        {activeTab === "users" && canManageRbac && !item.isDeleted && (
+                          <select
+                            className="rbac-user-role-select"
+                            aria-label={`Assign RBAC role for ${item.name}`}
+                            value={item.roleId?._id || item.roleId || ""}
+                            disabled={assigningUserId === item._id}
+                            onChange={(e) => handleAssignUserRole(item._id, e.target.value)}
+                          >
+                            <option value="">Assign RBAC Role...</option>
+                            {rbacRoles
+                              .filter((r) => !r.isDeleted && r.isActive !== false)
+                              .map((r) => (
+                                <option key={r._id} value={r._id}>
+                                  {r.name} ({r.code})
+                                </option>
+                              ))}
+                          </select>
+                        )}
                         {activeTab === "academic" && !item.isDeleted && (
                           <button
                             type="button"
@@ -1420,6 +2312,8 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                             Restore
                           </button>
                         )}
+                        </>
+                        )}
                       </td>
                     </tr>
                   );
@@ -1463,7 +2357,75 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             </div>
           </div>
         )}
+        </>
+        )}
       </section>
+
+      {newRoleModal && (
+        <div className="admin-modal-backdrop" onClick={closeModals}>
+          <form
+            className="admin-modal"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="rbac-new-role-title"
+            onClick={(e) => e.stopPropagation()}
+            onSubmit={handleCreateRole}
+          >
+            <h2 id="rbac-new-role-title">New Custom Role</h2>
+            <div className="form-grid">
+              <label>
+                Role Name
+                <input
+                  value={newRoleModal.name}
+                  onChange={(e) =>
+                    setNewRoleModal((prev) => ({ ...prev, name: e.target.value }))
+                  }
+                  placeholder="e.g. Exam Coordinator"
+                  required
+                />
+              </label>
+              <label>
+                Role Code
+                <input
+                  value={newRoleModal.code}
+                  onChange={(e) =>
+                    setNewRoleModal((prev) => ({ ...prev, code: e.target.value }))
+                  }
+                  placeholder="e.g. exam_coordinator (auto if blank)"
+                />
+              </label>
+              <label style={{ gridColumn: "1 / -1" }}>
+                Description
+                <input
+                  value={newRoleModal.description}
+                  onChange={(e) =>
+                    setNewRoleModal((prev) => ({ ...prev, description: e.target.value }))
+                  }
+                  placeholder="Optional description of this role's responsibilities"
+                />
+              </label>
+            </div>
+            {modalError && (
+              <div className="admin-alert error modal-error" role="alert">
+                {modalError}
+              </div>
+            )}
+            <div className="modal-actions">
+              <button
+                type="button"
+                className="admin-action-btn secondary"
+                onClick={closeModals}
+                disabled={rbacSaving}
+              >
+                Cancel
+              </button>
+              <button type="submit" className="admin-action-btn" disabled={rbacSaving}>
+                {rbacSaving ? "Creating..." : "Create Role"}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
 
       {editor && (
         <div className="admin-modal-backdrop" onClick={closeModals}>
