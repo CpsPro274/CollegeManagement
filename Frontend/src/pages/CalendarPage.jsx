@@ -97,7 +97,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState(createInitialForm);
 
-  const canReadTests = canAny(user, ["tests:read", "tests:create", "tests:attempt"]);
+  const canReadTests = canAny(user, ["tests:read", "tests:create"]);
   const canReadTimetable = can(user, "timetable:read");
 
   const fetchCalendarData = useCallback(async () => {

@@ -54,3 +54,9 @@ desktop.ini
 *.ntvs*
 *.njsproj
 *.sln
+
+# Playwright
+/playwright-report/
+/blob-report/
+/playwright/.cache/
+/playwright/.auth/

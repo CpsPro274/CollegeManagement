@@ -209,6 +209,27 @@ function formatFieldValue(k, v) {
   return String(v);
 }
 
+const CARD_FIELDS_BY_TAB = {
+  organizations: ["organizationCode", "name"],
+  institutions: ["institutionCode", "organizationId"],
+  colleges: ["collegeCode", "institutionId"],
+  users: ["email", "role", "phone"],
+  programmes: ["programmeCode", "collegeId", "hodId"],
+  subjects: ["subjectCode", "syllabusYear", "credits"],
+  offerings: ["academicYear", "semester", "isActive"],
+  allocations: ["teacherId", "academicYear", "semester"],
+  academic: ["programmeId", "semester", "division", "status"],
+  enrollments: ["programmeId", "semester", "enrollmentType"],
+  attendance: ["teacherId", "startTime", "records"],
+  ica: ["examType", "marksAwarded", "maxMarks", "status"],
+};
+
+function getCardFields(tab, item) {
+  const keys = CARD_FIELDS_BY_TAB[tab];
+  if (!keys) return getAllItemFields(item);
+  return keys.map((k) => [k, formatFieldValue(k, item[k])]);
+}
+
 function getAllItemFields(item) {
   return Object.entries(item)
     .filter(([k]) => !HIDDEN_ITEM_KEYS.has(k))
@@ -1820,30 +1841,6 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             />
             Show Soft-Deleted
           </label>
-          <div className="view-toggle" role="group" aria-label="View mode">
-            <button
-              type="button"
-              aria-pressed={viewMode === "list"}
-              className={`view-toggle-btn ${viewMode === "list" ? "active" : ""}`}
-              onClick={() => {
-                setViewMode("list");
-                localStorage.setItem("admin_view_mode", "list");
-              }}
-            >
-              List
-            </button>
-            <button
-              type="button"
-              aria-pressed={viewMode === "grid"}
-              className={`view-toggle-btn ${viewMode === "grid" ? "active" : ""}`}
-              onClick={() => {
-                setViewMode("grid");
-                localStorage.setItem("admin_view_mode", "grid");
-              }}
-            >
-              Grid
-            </button>
-          </div>
           {canManageActiveTab && (
             <button type="button" className="admin-action-btn" onClick={openCreate}>
               + Add {currentTabMeta.label}
@@ -2017,7 +2014,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
 
         {loading ? (
           <p className="admin-muted">Loading {currentTabMeta.label}...</p>
-        ) : viewMode === "grid" ? (
+        ) : !programmesOnly || viewMode === "grid" ? (
           <div className="admin-grid">
             {filteredItems.map((item) => {
               const parentDel = !item.isDeleted && isParentDeleted(activeTab, item);
@@ -2101,7 +2098,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                     <span className={`pill ${pillCls}`}>{label}</span>
                   </div>
                   <div className="admin-kv-list">
-                    {getAllItemFields(item).map(([k, v]) => (
+                    {getCardFields(activeTab, item).map(([k, v]) => (
                       <div key={k} className="admin-kv-row">
                         <span className="admin-kv-key">{k}</span>
                         <span className="admin-kv-val">{v}</span>
