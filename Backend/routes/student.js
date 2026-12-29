@@ -516,12 +516,14 @@ router.get(
         subjectIds: currentSemSubjectIds,
         dayOfWeek: todayDayOfWeek,
       }),
-      fetchStudentScheduledTests(req.user.userId, {
-        records: [academicRecord],
-        enrollments: activeEnrollments,
-        endTimeGte: new Date(),
-        limit: 5,
-      }),
+      req.user.permissions?.has("tests:read")
+        ? fetchStudentScheduledTests(req.user.userId, {
+            records: [academicRecord],
+            enrollments: activeEnrollments,
+            endTimeGte: new Date(),
+            limit: 5,
+          })
+        : Promise.resolve([]),
       activeSubjectIds.length > 0
         ? AttendanceSession.find({
             "records.studentId": studentObjectId,
