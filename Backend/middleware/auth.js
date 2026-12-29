@@ -81,7 +81,7 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ message: "Session expired. Please log in again." });
     }
 
-    const { roleId, permissions } = await resolvePermissionsForUser(user);
+    const { roleId, portalPermissions, portals, permissions } = await resolvePermissionsForUser(user);
 
     req.user = {
       ...payload,
@@ -90,6 +90,8 @@ async function requireAuth(req, res, next) {
       role: user.role,
       adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
       roleId,
+      portalPermissions,
+      portals,
       permissions,
       organizationId: user.organizationId ? String(user.organizationId) : null,
       institutionId: user.institutionId ? String(user.institutionId) : null,

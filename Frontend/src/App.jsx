@@ -1,6 +1,6 @@
-import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import AppShell from "./components/AppShell";
-import { canAny } from "./utils/rbac";
+import { PORTAL_HOME, canAnyInPortal, canInPortal, getUserPortals } from "./utils/rbac";
 import { subscribeToEvents } from "./utils/sse";
 import "./App.css";
 
@@ -26,12 +26,74 @@ const pageFallback = (
 
 const TOKEN_KEY = "svkm_token";
 const THEME_KEY = "svkm_theme";
+const PORTAL_KEY = "svkm_active_portal";
 const PUBLIC_PATHS = new Set(["/", "/login", "/reset-password"]);
+
+function isAdminRoute(path) {
+  return path === "/admin" || path.startsWith("/admin/");
+}
+
+function readStoredPortal() {
+  try {
+    return sessionStorage.getItem(PORTAL_KEY) || "";
+  } catch {
+    return "";
+  }
+}
+
+function writeStoredPortal(portal) {
+  try {
+    if (portal) {
+      sessionStorage.setItem(PORTAL_KEY, portal);
+    } else {
+      sessionStorage.removeItem(PORTAL_KEY);
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
+
+function normalizeAuthUser(userData, extra = {}) {
+  if (!userData) return null;
+  return {
+    ...userData,
+    ...(!Array.isArray(userData.permissions) && Array.isArray(extra.permissions)
+      ? { permissions: extra.permissions }
+      : {}),
+    ...(!userData.portalPermissions && extra.portalPermissions
+      ? { portalPermissions: extra.portalPermissions }
+      : {}),
+    ...(!Array.isArray(userData.portals) && Array.isArray(extra.portals)
+      ? { portals: extra.portals }
+      : {}),
+  };
+}
+
+function resolvePortal(user, preferredPortal, path = "") {
+  const portals = getUserPortals(user);
+  if (portals.length === 0) return null;
+  if (path && isAdminRoute(path) && portals.includes("admin")) {
+    return "admin";
+  }
+  if (preferredPortal && portals.includes(preferredPortal)) {
+    return preferredPortal;
+  }
+  const stored = readStoredPortal();
+  if (stored && portals.includes(stored)) {
+    return stored;
+  }
+  const rolePortal = user?.role === "admin" ? "admin" : user?.role;
+  if (rolePortal && portals.includes(rolePortal)) {
+    return rolePortal;
+  }
+  return portals[0];
+}
 
 function App() {
   const [theme, setTheme] = useState(() => localStorage.getItem(THEME_KEY) || "light");
   const [token, setToken] = useState(() => localStorage.getItem(TOKEN_KEY) || "");
   const [user, setUser] = useState(null);
+  const [selectedPortal, setSelectedPortal] = useState(() => readStoredPortal());
   const [checkingSession, setCheckingSession] = useState(() =>
     Boolean(localStorage.getItem(TOKEN_KEY))
   );
@@ -42,6 +104,22 @@ function App() {
   );
   const [attendancePrefill, setAttendancePrefill] = useState(null);
 
+  const availablePortals = useMemo(() => getUserPortals(user), [user]);
+  const activePortal = useMemo(
+    () => resolvePortal(user, selectedPortal, currentPath),
+    [user, selectedPortal, currentPath]
+  );
+  const activePortalRef = useRef(activePortal);
+
+  useEffect(() => {
+    activePortalRef.current = activePortal;
+  }, [activePortal]);
+
+  useEffect(() => {
+    if (!user) return;
+    writeStoredPortal(activePortal || "");
+  }, [user, activePortal]);
+
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     localStorage.setItem(THEME_KEY, theme);
@@ -49,22 +127,44 @@ function App() {
 
   useEffect(() => {
     function handlePopState() {
-      setCurrentPath(window.location.pathname || "/");
+      const nextPath = window.location.pathname || "/";
+      setCurrentPath(nextPath);
+      if (isAdminRoute(nextPath) && availablePortals.includes("admin")) {
+        setSelectedPortal("admin");
+        writeStoredPortal("admin");
+      }
     }
     window.addEventListener("popstate", handlePopState);
     return () => window.removeEventListener("popstate", handlePopState);
-  }, []);
+  }, [availablePortals]);
 
-  const navigate = useCallback((to, { replace = false } = {}) => {
-    if (window.location.pathname !== to) {
-      if (replace) {
-        window.history.replaceState({}, "", to);
-      } else {
-        window.history.pushState({}, "", to);
+  const navigate = useCallback(
+    (to, { replace = false } = {}) => {
+      if (isAdminRoute(to) && availablePortals.includes("admin")) {
+        setSelectedPortal("admin");
+        writeStoredPortal("admin");
       }
-      setCurrentPath(to);
-    }
-  }, []);
+      if (window.location.pathname !== to) {
+        if (replace) {
+          window.history.replaceState({}, "", to);
+        } else {
+          window.history.pushState({}, "", to);
+        }
+        setCurrentPath(to);
+      }
+    },
+    [availablePortals]
+  );
+
+  const handleSelectPortal = useCallback(
+    (portal) => {
+      if (!availablePortals.includes(portal)) return;
+      setSelectedPortal(portal);
+      writeStoredPortal(portal);
+      navigate(PORTAL_HOME[portal] || "/");
+    },
+    [availablePortals, navigate]
+  );
 
   function toggleTheme() {
     setTheme((prev) => (prev === "light" ? "dark" : "light"));
@@ -85,35 +185,26 @@ function App() {
       .then(({ ok, status, body }) => {
         if (!active) return;
         if (ok && body.user) {
-          const userWithPerms = {
-            ...body.user,
-            ...(Array.isArray(body.user.permissions)
-              ? {}
-              : Array.isArray(body.permissions)
-                ? { permissions: body.permissions }
-                : {}),
-          };
+          const userWithPerms = normalizeAuthUser(body.user, body);
+          const currentPathname = window.location.pathname || "/";
+          const nextPortal = resolvePortal(
+            userWithPerms,
+            readStoredPortal(),
+            currentPathname
+          );
           setToken(savedToken);
           setUser(userWithPerms);
+          setSelectedPortal(nextPortal || "");
+          if (nextPortal) {
+            writeStoredPortal(nextPortal);
+          }
           setSessionError("");
-          const nextHome = body.user.role === "admin" ? "/admin" : "/";
+          const nextHome = nextPortal ? PORTAL_HOME[nextPortal] || "/" : "/";
           if (
-            body.user.role === "admin" &&
-            (window.location.pathname === "/" ||
-              window.location.pathname === "/login" ||
-              window.location.pathname === "/reset-password")
-          ) {
-            window.history.replaceState({}, "", nextHome);
-            setCurrentPath(nextHome);
-          } else if (
-            body.user.role !== "admin" &&
-            (window.location.pathname === "/login" ||
-              window.location.pathname === "/reset-password" ||
-              window.location.pathname === "/admin" ||
-              window.location.pathname === "/admin/graph" ||
-              window.location.pathname === "/admin/hierarchy" ||
-              window.location.pathname === "/admin/program" ||
-              window.location.pathname === "/admin/programs")
+            currentPathname === "/login" ||
+            currentPathname === "/reset-password" ||
+            (nextPortal === "admin" && currentPathname === "/") ||
+            (nextPortal !== "admin" && isAdminRoute(currentPathname))
           ) {
             window.history.replaceState({}, "", nextHome);
             setCurrentPath(nextHome);
@@ -123,8 +214,10 @@ function App() {
 
         if (status === 401 || status === 403) {
           localStorage.removeItem(TOKEN_KEY);
+          writeStoredPortal("");
           setToken("");
           setUser(null);
+          setSelectedPortal("");
           setSessionError("");
           if (!PUBLIC_PATHS.has(window.location.pathname)) {
             window.history.replaceState({}, "", "/login");
@@ -150,7 +243,7 @@ function App() {
     };
   }, [retryCount]);
 
-  // Keep URL canonical for unauthenticated protected routes and unauthorized role routes
+  // Keep URL canonical for unauthenticated protected routes and unauthorized portal routes
   useEffect(() => {
     if (checkingSession || sessionError) return;
     if (!user) {
@@ -160,23 +253,18 @@ function App() {
       return;
     }
 
-    const homePath = user.role === "admin" ? "/admin" : "/";
+    const homePath = activePortal ? PORTAL_HOME[activePortal] || "/" : "/";
     const path = window.location.pathname || "/";
     const isAuthEntry = path === "/login" || path === "/reset-password";
-    const isAdminOnlyPath =
-      path === "/admin" ||
-      path === "/admin/graph" ||
-      path === "/admin/hierarchy" ||
-      path === "/admin/program" ||
-      path === "/admin/programs";
+    const isAdminOnlyPath = isAdminRoute(path);
     if (
       isAuthEntry ||
-      (user.role === "admin" && path === "/") ||
-      (user.role !== "admin" && isAdminOnlyPath)
+      (activePortal === "admin" && path === "/") ||
+      (activePortal !== "admin" && isAdminOnlyPath)
     ) {
       window.history.replaceState({}, "", homePath);
     }
-  }, [checkingSession, sessionError, user, currentPath]);
+  }, [checkingSession, sessionError, user, activePortal, currentPath]);
 
   // Subscribe to live RBAC updates so permission changes apply without re-login
   const isAuthenticated = Boolean(user);
@@ -190,15 +278,15 @@ function App() {
           .then(async (res) => (res.ok ? res.json().catch(() => null) : null))
           .then((body) => {
             if (!body?.user) return;
-            const userWithPerms = {
-              ...body.user,
-              ...(Array.isArray(body.user.permissions)
-                ? {}
-                : Array.isArray(body.permissions)
-                  ? { permissions: body.permissions }
-                  : {}),
-            };
+            const userWithPerms = normalizeAuthUser(body.user, body);
+            const nextPortal = resolvePortal(
+              userWithPerms,
+              activePortalRef.current,
+              window.location.pathname || "/"
+            );
             setUser(userWithPerms);
+            setSelectedPortal(nextPortal || "");
+            writeStoredPortal(nextPortal || "");
           })
           .catch(() => {});
       },
@@ -206,28 +294,38 @@ function App() {
     return unsubscribe;
   }, [token, isAuthenticated]);
 
-  function handleLoginSuccess({ token: newToken, user: loggedInUser, permissions }) {
-    const userWithPerms = loggedInUser
-      ? {
-          ...loggedInUser,
-          ...(Array.isArray(loggedInUser.permissions)
-            ? {}
-            : Array.isArray(permissions)
-              ? { permissions }
-              : {}),
-        }
-      : null;
+  function handleLoginSuccess({
+    token: newToken,
+    user: loggedInUser,
+    permissions,
+    portalPermissions,
+    portals,
+  }) {
+    const userWithPerms = normalizeAuthUser(loggedInUser, {
+      permissions,
+      portalPermissions,
+      portals,
+    });
     localStorage.setItem(TOKEN_KEY, newToken);
+    writeStoredPortal("");
+    const nextPortal = resolvePortal(userWithPerms, null);
     setToken(newToken);
     setUser(userWithPerms);
+    setSelectedPortal(nextPortal || "");
+    if (nextPortal) {
+      writeStoredPortal(nextPortal);
+    }
     setSessionError("");
-    navigate(loggedInUser?.role === "admin" ? "/admin" : "/", { replace: true });
+    const nextHome = nextPortal ? PORTAL_HOME[nextPortal] || "/" : "/";
+    navigate(nextHome, { replace: true });
   }
 
   function handleLogout() {
     localStorage.removeItem(TOKEN_KEY);
+    writeStoredPortal("");
     setToken("");
     setUser(null);
+    setSelectedPortal("");
     setSessionError("");
     navigate("/login", { replace: true });
   }
@@ -283,20 +381,26 @@ function App() {
     );
   }
 
-  const homePath = user.role === "admin" ? "/admin" : "/";
+  const homePath = activePortal ? PORTAL_HOME[activePortal] || "/" : "/";
   const isAuthEntry = currentPath === "/login" || currentPath === "/reset-password";
-  const isAdminOnlyPath =
-    currentPath === "/admin" ||
-    currentPath === "/admin/graph" ||
-    currentPath === "/admin/hierarchy" ||
-    currentPath === "/admin/program" ||
-    currentPath === "/admin/programs";
+  const isAdminOnlyPath = isAdminRoute(currentPath);
   const effectivePath =
     isAuthEntry ||
-    (user.role === "admin" && currentPath === "/") ||
-    (user.role !== "admin" && isAdminOnlyPath)
+    (activePortal === "admin" && currentPath === "/") ||
+    (activePortal !== "admin" && isAdminOnlyPath)
       ? homePath
       : currentPath;
+  const isSuperAdmin =
+    user.role === "admin" && (user.adminType || "super_admin") === "super_admin";
+  const portalUser = activePortal
+    ? {
+        ...user,
+        role: activePortal,
+        permissions: Array.isArray(user?.portalPermissions?.[activePortal])
+          ? user.portalPermissions[activePortal]
+          : user?.permissions,
+      }
+    : user;
 
   const renderAccessDenied = (
     reason = "You do not have permission to view this page."
@@ -324,24 +428,31 @@ function App() {
     content = (
       <ProfilePage user={user} token={token} onBack={() => navigate(homePath)} />
     );
+  } else if (!activePortal) {
+    content = renderAccessDenied("You do not have access to any portal.");
   } else if (effectivePath === "/ica") {
-    content = canAny(user, ["ica:read", "ica:write"]) ? (
-      <IcaPage user={user} token={token} onGoAttendance={() => navigate(homePath)} />
+    content = canAnyInPortal(user, ["ica:read", "ica:write"], activePortal) ? (
+      <IcaPage
+        key={`ica-${activePortal}`}
+        user={portalUser}
+        token={token}
+        onGoAttendance={() => navigate(homePath)}
+      />
     ) : (
       renderAccessDenied()
     );
   } else if (
     effectivePath === "/calendar" &&
-    (user.role === "faculty" || user.role === "student")
+    (activePortal === "faculty" || activePortal === "student")
   ) {
-    content = canAny(user, [
-      "timetable:read",
-      "tests:read",
-      "tests:create",
-      "tests:attempt",
-    ]) ? (
+    content = canAnyInPortal(
+      user,
+      ["timetable:read", "tests:read", "tests:create", "tests:attempt"],
+      activePortal
+    ) ? (
       <CalendarPage
-        user={user}
+        key={`calendar-${activePortal}`}
+        user={portalUser}
         token={token}
         onOpenAttendance={(prefill) => {
           setAttendancePrefill(prefill);
@@ -351,29 +462,43 @@ function App() {
     ) : (
       renderAccessDenied()
     );
-  } else if (user.role === "admin" && effectivePath === "/admin/graph") {
-    content = canAny(user, ["hierarchy:read", "hierarchy:manage"]) ? (
-      <AdminGraph token={token} onNavigate={navigate} />
+  } else if (activePortal === "admin" && effectivePath === "/admin/graph") {
+    content = canAnyInPortal(user, ["hierarchy:read", "hierarchy:manage"], "admin") ? (
+      <AdminGraph user={user} token={token} onNavigate={navigate} />
     ) : (
       renderAccessDenied()
     );
-  } else if (user.role === "admin" && effectivePath === "/admin/hierarchy") {
-    content = canAny(user, ["hierarchy:read", "hierarchy:manage"]) ? (
+  } else if (activePortal === "admin" && effectivePath === "/admin/hierarchy") {
+    content = canAnyInPortal(user, ["hierarchy:read", "hierarchy:manage"], "admin") ? (
       <AdminHierarchy user={user} token={token} onNavigate={navigate} />
     ) : (
       renderAccessDenied()
     );
   } else if (
-    user.role === "admin" &&
-    (effectivePath === "/admin" ||
-      ((user.adminType || "super_admin") !== "super_admin" &&
+    activePortal === "admin" &&
+    (effectivePath === "/" ||
+      effectivePath === "/admin" ||
+      (!isSuperAdmin &&
         (effectivePath === "/admin/program" || effectivePath === "/admin/programs")))
   ) {
     const isProgrammesPage =
       effectivePath === "/admin/program" || effectivePath === "/admin/programs";
     const allowed = isProgrammesPage
-      ? canAny(user, ["hierarchy:read", "hierarchy:manage", "timetable:manage"])
-      : canAny(user, ["users:read", "users:manage", "attendance:read", "rbac:manage"]);
+      ? canAnyInPortal(user, ["hierarchy:read", "hierarchy:manage", "timetable:manage"], "admin")
+      : canAnyInPortal(
+          user,
+          [
+            "users:read",
+            "users:manage",
+            "attendance:read",
+            "rbac:manage",
+            "hierarchy:read",
+            "hierarchy:manage",
+            "ica:read",
+            "timetable:manage",
+          ],
+          "admin"
+        );
     content = allowed ? (
       <AdminPage
         key={isProgrammesPage ? "admin-program" : "admin-main"}
@@ -385,14 +510,12 @@ function App() {
     ) : (
       renderAccessDenied()
     );
-  } else if (user.role === "faculty" && effectivePath === "/") {
-    content = canAny(user, [
-      "attendance:read",
-      "attendance:mark",
-      "ica:read",
-      "tests:read",
-      "timetable:read",
-    ]) ? (
+  } else if (activePortal === "faculty" && effectivePath === "/") {
+    content = canAnyInPortal(
+      user,
+      ["attendance:read", "attendance:mark", "ica:read", "tests:read", "timetable:read"],
+      "faculty"
+    ) ? (
       <FacultyHomeDashboard
         user={user}
         onNavigate={navigate}
@@ -404,12 +527,12 @@ function App() {
     ) : (
       renderAccessDenied()
     );
-  } else if (user.role === "faculty" && effectivePath === "/attendance") {
-    content = canAny(user, [
-      "attendance:read",
-      "attendance:mark",
-      "attendance:update",
-    ]) ? (
+  } else if (activePortal === "faculty" && effectivePath === "/attendance") {
+    content = canAnyInPortal(
+      user,
+      ["attendance:read", "attendance:mark", "attendance:update"],
+      "faculty"
+    ) ? (
       <FacultyDashboard
         token={token}
         initialPrefill={attendancePrefill}
@@ -418,19 +541,18 @@ function App() {
     ) : (
       renderAccessDenied()
     );
-  } else if (user.role === "student" && effectivePath === "/") {
-    content = canAny(user, [
-      "attendance:read",
-      "ica:read",
-      "tests:read",
-      "timetable:read",
-    ]) ? (
+  } else if (activePortal === "student" && effectivePath === "/") {
+    content = canAnyInPortal(
+      user,
+      ["attendance:read", "ica:read", "tests:read", "timetable:read"],
+      "student"
+    ) ? (
       <StudentHomeDashboard user={user} onNavigate={navigate} />
     ) : (
       renderAccessDenied()
     );
-  } else if (user.role === "student" && effectivePath === "/attendance") {
-    content = canAny(user, ["attendance:read"]) ? (
+  } else if (activePortal === "student" && effectivePath === "/attendance") {
+    content = canInPortal(user, "attendance:read", "student") ? (
       <StudentDashboard user={user} token={token} />
     ) : (
       renderAccessDenied()
@@ -441,7 +563,7 @@ function App() {
         <div className="welcome-card">
           <span className="role-pill">{String(user?.role || "USER").toUpperCase()}</span>
           <h1>Page not found</h1>
-          <p>The page &ldquo;{currentPath}&rdquo; does not exist or is not available for your role.</p>
+          <p>The page &ldquo;{currentPath}&rdquo; does not exist or is not available in this portal.</p>
           <div className="welcome-actions">
             <button
               type="button"
@@ -467,6 +589,9 @@ function App() {
       user={user}
       userRole={user.role}
       token={token}
+      activePortal={activePortal}
+      availablePortals={availablePortals}
+      onSelectPortal={handleSelectPortal}
     >
       <Suspense fallback={pageFallback}>{content}</Suspense>
     </AppShell>

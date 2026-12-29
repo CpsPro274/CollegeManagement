@@ -1,4 +1,5 @@
 import { Fragment, memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { canInPortal } from "../utils/rbac";
 import "./AdminGraph.css";
 
 const NODE_W = 244;
@@ -317,7 +318,32 @@ const GraphEdge = memo(function GraphEdge({ edgeKey, d, active, dim, setPathRef 
   );
 });
 
-function AdminGraph({ token, onNavigate }) {
+function AdminGraph({ user, token, onNavigate }) {
+  const canManageHierarchy = canInPortal(user, "hierarchy:manage", "admin");
+  const canManageUsers = canInPortal(user, "users:manage", "admin");
+  const scopeType =
+    user?.role === "admin"
+      ? user?.adminType || "super_admin"
+      : user?.organizationId
+        ? "org_admin"
+        : user?.institutionId
+          ? "institute_admin"
+          : user?.collegeId || user?.programmeId
+            ? "college_admin"
+            : null;
+
+  function canModifyNode(type) {
+    if (!canManageHierarchy || type === "group") return false;
+    if (type === "teacher" && !canManageUsers) return false;
+    if (scopeType === "super_admin") return true;
+    if (scopeType === "org_admin") return type !== "org";
+    if (scopeType === "institute_admin") return type !== "org" && type !== "inst";
+    if (scopeType === "college_admin") {
+      return type !== "org" && type !== "inst" && type !== "college";
+    }
+    return false;
+  }
+
   const [graph, setGraph] = useState(null);
   const [loading, setLoading] = useState(true);
   const [reloadTick, setReloadTick] = useState(0);
@@ -977,7 +1003,7 @@ function AdminGraph({ token, onNavigate }) {
 
   async function saveInlineField(e) {
     e.preventDefault();
-    if (!selection || !inlineEdit) return;
+    if (!selection || !inlineEdit || !canModifyNode(selection.type)) return;
     const url = getPatchEndpoint(selection.type, selection.id);
     if (!url) return;
 
@@ -1019,7 +1045,7 @@ function AdminGraph({ token, onNavigate }) {
 
   async function saveSelectedNode(e) {
     e.preventDefault();
-    if (!selection || !editForm) return;
+    if (!selection || !editForm || !canModifyNode(selection.type)) return;
     const url = getPatchEndpoint(selection.type, selection.id);
     if (!url) return;
 
@@ -1535,7 +1561,9 @@ function AdminGraph({ token, onNavigate }) {
           )}
         </div>
 
-        {selection && (
+        {selection && (() => {
+          const canEditSelected = canModifyNode(selection.type);
+          return (
           <aside className="ag-drawer" aria-label="Node details">
             <div className="ag-drawer-head">
               <div>
@@ -1566,7 +1594,7 @@ function AdminGraph({ token, onNavigate }) {
               </div>
             )}
 
-            {isEditing && editForm ? (
+            {isEditing && editForm && canEditSelected ? (
               <form className="ag-drawer-form" onSubmit={saveSelectedNode}>
                 {selection.type === "off" ? (
                   <>
@@ -1667,7 +1695,7 @@ function AdminGraph({ token, onNavigate }) {
                   </thead>
                   <tbody>
                     {getNodeDetailRows(selection).map((row) => {
-                      const isRowEditing = inlineEdit?.label === row.label;
+                      const isRowEditing = canEditSelected && inlineEdit?.label === row.label;
                       return (
                         <tr key={row.label}>
                           <td>{row.label}</td>
@@ -1699,7 +1727,7 @@ function AdminGraph({ token, onNavigate }) {
                             ) : (
                               <div className="ag-cell-val">
                                 <span>{String(row.value)}</span>
-                                {row.apiKey && (
+                                {row.apiKey && canEditSelected && (
                                   <button
                                     type="button"
                                     className="ag-cell-edit-btn"
@@ -1727,7 +1755,7 @@ function AdminGraph({ token, onNavigate }) {
                     })}
                   </tbody>
                 </table>
-                {editForm && (
+                {editForm && canEditSelected && (
                   <div className="ag-drawer-actions">
                     <button
                       type="button"
@@ -1744,7 +1772,8 @@ function AdminGraph({ token, onNavigate }) {
               </>
             )}
           </aside>
-        )}
+          );
+        })()}
       </div>
     </div>
   );

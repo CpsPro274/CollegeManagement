@@ -15,7 +15,12 @@ const {
   TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
-const { requirePermission, requireAnyPermission } = require("../middleware/rbac");
+const {
+  requirePortal,
+  requirePermission,
+  requireAnyPermission,
+  hasPermission,
+} = require("../middleware/rbac");
 const { sendTestNotificationEmail } = require("../utils/mailer");
 const { emitToUsers } = require("../utils/sseBus");
 const { logger } = require("../utils/logger");
@@ -45,20 +50,7 @@ const PROG_HIERARCHY_POPULATE = {
   },
 };
 
-function requireFaculty(req, res, next) {
-  if (!req.user || req.user.role !== "faculty") {
-    logger.warn("Faculty access denied", {
-      requestId: req.requestId,
-      userId: req.user?.userId,
-      role: req.user?.role,
-      path: req.originalUrl,
-    });
-    return res.status(403).json({ message: "Faculty access required" });
-  }
-  return next();
-}
-
-router.use(requireAuth, requireFaculty);
+router.use(requireAuth, requirePortal("faculty"));
 
 function isValidObjectId(id) {
   return typeof id === "string"
@@ -326,13 +318,19 @@ async function fetchTeacherDefaulters(teacherObjectId, { subjectId = null } = {}
 // GET /api/faculty/dashboard
 router.get(
   "/dashboard",
-  requireAnyPermission([
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-    "timetable:read",
-    "notifications:read",
-  ]),
+  requireAnyPermission(
+    [
+      "attendance:read",
+      "attendance:mark",
+      "attendance:update",
+      "ica:read",
+      "tests:read",
+      "questions:read",
+      "timetable:read",
+      "notifications:read",
+    ],
+    "faculty"
+  ),
   async (req, res) => {
   try {
     if (!isValidObjectId(req.user.userId)) {
@@ -340,13 +338,26 @@ router.get(
     }
     const teacherId = req.user.userId;
     const teacherObjectId = new mongoose.Types.ObjectId(teacherId);
+    const facultyPerms = req.user.portalPermissions?.faculty;
+    const canReadAttendance = hasPermission(facultyPerms, "attendance:read");
+    const canMarkOrUpdateAttendance =
+      hasPermission(facultyPerms, "attendance:mark") ||
+      hasPermission(facultyPerms, "attendance:update");
+    const canReadIca = hasPermission(facultyPerms, "ica:read");
+    const canReadTests = hasPermission(facultyPerms, "tests:read");
+    const canReadTimetable = hasPermission(facultyPerms, "timetable:read");
+    const canReadNotifications = hasPermission(facultyPerms, "notifications:read");
+    const canReadQuestions = hasPermission(facultyPerms, "questions:read");
+
     const now = new Date();
     const todayDayOfWeek = now.getDay();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
     const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 23, 59, 59, 999);
     const fortyEightHoursAgo = new Date(now.getTime() - 48 * 60 * 60 * 1000);
 
-    await notifyEndedQuizzes({ teacherId });
+    if (canReadTests || canReadNotifications) {
+      await notifyEndedQuizzes({ teacherId });
+    }
 
     const [
       activeAllocations,
@@ -363,123 +374,151 @@ router.get(
       recentEditableDocs,
       activeQuizDocs,
     ] = await Promise.all([
-      getActiveTeacherAllocations(teacherId),
-      TimetableSlot.find({
-        teacherId,
-        dayOfWeek: todayDayOfWeek,
-        isDeleted: { $ne: true },
-      })
-        .populate("programmeId", "programmeCode name")
-        .populate("subjectId", "subjectCode name")
-        .sort({ startTime: 1 })
-        .lean(),
-      fetchTeacherDefaulters(teacherObjectId),
-      ScheduledTest.find({
-        teacherId,
-        isDeleted: { $ne: true },
-        endTime: { $gte: now },
-      })
-        .populate("subjectId", "subjectCode name")
-        .populate("programmeId", "programmeCode name")
-        .sort({ startTime: 1 })
-        .lean(),
-      Notification.countDocuments({ recipientId: teacherId, isRead: false }),
-      Notification.find({ recipientId: teacherId, isRead: false })
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .lean(),
-      AttendanceSession.aggregate([
-        { $match: { teacherId: teacherObjectId, isDeleted: { $ne: true } } },
-        { $unwind: "$records" },
-        {
-          $group: {
-            _id: "$subjectId",
-            totalHours: { $sum: "$hours" },
-            presentHours: {
-              $sum: { $cond: ["$records.isPresent", "$hours", 0] },
+      canReadAttendance ||
+      canMarkOrUpdateAttendance ||
+      canReadIca ||
+      canReadTests ||
+      canReadQuestions
+        ? getActiveTeacherAllocations(teacherId)
+        : Promise.resolve([]),
+      canReadTimetable
+        ? TimetableSlot.find({
+            teacherId,
+            dayOfWeek: todayDayOfWeek,
+            isDeleted: { $ne: true },
+          })
+            .populate("programmeId", "programmeCode name")
+            .populate("subjectId", "subjectCode name")
+            .sort({ startTime: 1 })
+            .lean()
+        : Promise.resolve([]),
+      canReadAttendance ? fetchTeacherDefaulters(teacherObjectId) : Promise.resolve([]),
+      canReadTests
+        ? ScheduledTest.find({
+            teacherId,
+            isDeleted: { $ne: true },
+            endTime: { $gte: now },
+          })
+            .populate("subjectId", "subjectCode name")
+            .populate("programmeId", "programmeCode name")
+            .sort({ startTime: 1 })
+            .lean()
+        : Promise.resolve([]),
+      canReadNotifications
+        ? Notification.countDocuments({ recipientId: teacherId, isRead: false })
+        : Promise.resolve(0),
+      canReadNotifications
+        ? Notification.find({ recipientId: teacherId, isRead: false })
+            .sort({ createdAt: -1 })
+            .limit(5)
+            .lean()
+        : Promise.resolve([]),
+      canReadAttendance
+        ? AttendanceSession.aggregate([
+            { $match: { teacherId: teacherObjectId, isDeleted: { $ne: true } } },
+            { $unwind: "$records" },
+            {
+              $group: {
+                _id: "$subjectId",
+                totalHours: { $sum: "$hours" },
+                presentHours: {
+                  $sum: { $cond: ["$records.isPresent", "$hours", 0] },
+                },
+              },
             },
-          },
-        },
-        { $match: { totalHours: { $gt: 0 } } },
-        {
-          $lookup: {
-            from: "subjects",
-            localField: "_id",
-            foreignField: "_id",
-            as: "subject",
-          },
-        },
-        { $unwind: "$subject" },
-        { $match: { "subject.isDeleted": { $ne: true } } },
-        {
-          $project: {
-            _id: 0,
-            subjectCode: "$subject.subjectCode",
-            subjectName: "$subject.name",
-            presentHours: 1,
-            totalHours: 1,
-            percentage: {
-              $round: [
-                { $multiply: [{ $divide: ["$presentHours", "$totalHours"] }, 100] },
-                2,
-              ],
+            { $match: { totalHours: { $gt: 0 } } },
+            {
+              $lookup: {
+                from: "subjects",
+                localField: "_id",
+                foreignField: "_id",
+                as: "subject",
+              },
             },
-          },
-        },
-        { $sort: { subjectCode: 1 } },
-      ]),
-      AttendanceSession.find({
-        teacherId: teacherObjectId,
-        isDeleted: { $ne: true },
-      })
-        .select("startTime records")
-        .sort({ startTime: -1 })
-        .limit(10)
-        .lean(),
-      AttendanceSession.find({
-        teacherId: teacherObjectId,
-        isDeleted: { $ne: true },
-        startTime: { $gte: startOfToday, $lte: endOfToday },
-      })
-        .select("programmeId subjectId academicYear semester division batch type")
-        .lean(),
-      Ica.find({
-        teacherId: teacherObjectId,
-        isDeleted: { $ne: true },
-      })
-        .select("programmeId subjectId academicYear semester")
-        .lean(),
-      ScheduledTest.find({
-        teacherId,
-        isDeleted: { $ne: true },
-        isOnlineQuiz: true,
-        quizStatus: "draft",
-      })
-        .populate("subjectId", "subjectCode name")
-        .populate("programmeId", "programmeCode name")
-        .sort({ startTime: 1 })
-        .lean(),
-      AttendanceSession.find({
-        teacherId: teacherObjectId,
-        isDeleted: { $ne: true },
-        createdAt: { $gte: fortyEightHoursAgo },
-      })
-        .populate("programmeId", "programmeCode")
-        .populate("subjectId", "subjectCode name")
-        .sort({ createdAt: -1 })
-        .limit(5)
-        .lean(),
-      ScheduledTest.find({
-        teacherId,
-        isDeleted: { $ne: true },
-        isOnlineQuiz: true,
-        quizStatus: { $in: ["published", "closed"] },
-      })
-        .populate("subjectId", "subjectCode name")
-        .populate("programmeId", "programmeCode name")
-        .sort({ startTime: -1 })
-        .limit(5)
-        .lean(),
+            { $unwind: "$subject" },
+            { $match: { "subject.isDeleted": { $ne: true } } },
+            {
+              $project: {
+                _id: 0,
+                subjectCode: "$subject.subjectCode",
+                subjectName: "$subject.name",
+                presentHours: 1,
+                totalHours: 1,
+                percentage: {
+                  $round: [
+                    { $multiply: [{ $divide: ["$presentHours", "$totalHours"] }, 100] },
+                    2,
+                  ],
+                },
+              },
+            },
+            { $sort: { subjectCode: 1 } },
+          ])
+        : Promise.resolve([]),
+      canReadAttendance
+        ? AttendanceSession.find({
+            teacherId: teacherObjectId,
+            isDeleted: { $ne: true },
+          })
+            .select("startTime records")
+            .sort({ startTime: -1 })
+            .limit(10)
+            .lean()
+        : Promise.resolve([]),
+      canReadAttendance
+        ? AttendanceSession.find({
+            teacherId: teacherObjectId,
+            isDeleted: { $ne: true },
+            startTime: { $gte: startOfToday, $lte: endOfToday },
+          })
+            .select("programmeId subjectId academicYear semester division batch type")
+            .lean()
+        : Promise.resolve([]),
+      canReadIca
+        ? Ica.find({
+            teacherId: teacherObjectId,
+            isDeleted: { $ne: true },
+          })
+            .select("programmeId subjectId academicYear semester")
+            .lean()
+        : Promise.resolve([]),
+      canReadTests
+        ? ScheduledTest.find({
+            teacherId,
+            isDeleted: { $ne: true },
+            isOnlineQuiz: true,
+            quizStatus: "draft",
+          })
+            .populate("subjectId", "subjectCode name")
+            .populate("programmeId", "programmeCode name")
+            .sort({ startTime: 1 })
+            .lean()
+        : Promise.resolve([]),
+      canReadAttendance
+        ? AttendanceSession.find({
+            teacherId: teacherObjectId,
+            isDeleted: { $ne: true },
+            createdAt: { $gte: fortyEightHoursAgo },
+          })
+            .populate("programmeId", "programmeCode")
+            .populate("subjectId", "subjectCode name")
+            .sort({ createdAt: -1 })
+            .limit(5)
+            .lean()
+        : Promise.resolve([]),
+      canReadTests
+        ? ScheduledTest.find({
+            teacherId,
+            isDeleted: { $ne: true },
+            isOnlineQuiz: true,
+            quizStatus: { $in: ["published", "closed"] },
+          })
+            .populate("subjectId", "subjectCode name")
+            .populate("programmeId", "programmeCode name")
+            .sort({ startTime: -1 })
+            .limit(5)
+            .lean()
+        : Promise.resolve([]),
     ]);
 
     const allocations = activeAllocations.map(({ alloc }) => ({
@@ -574,30 +613,35 @@ router.get(
         return { label, value };
       });
 
-    const unmarkedSlotsToday = todaySchedule.filter((slot) => {
-      const hasSession = todaySessionDocs.some(
-        (sess) =>
-          String(sess.programmeId) === slot.programmeId &&
-          String(sess.subjectId) === slot.subjectId &&
-          sess.academicYear === slot.academicYear &&
-          sess.semester === slot.semester &&
-          sess.division === slot.division &&
-          sess.type === slot.type &&
-          ((slot.type === "Theory" && slot.batch === "ALL") ||
-            !slot.batch ||
-            sess.batch === slot.batch)
-      );
-      return !hasSession;
-    });
+    const unmarkedSlotsToday =
+      canReadAttendance && canReadTimetable
+        ? todaySchedule.filter((slot) => {
+            const hasSession = todaySessionDocs.some(
+              (sess) =>
+                String(sess.programmeId) === slot.programmeId &&
+                String(sess.subjectId) === slot.subjectId &&
+                sess.academicYear === slot.academicYear &&
+                sess.semester === slot.semester &&
+                sess.division === slot.division &&
+                sess.type === slot.type &&
+                ((slot.type === "Theory" && slot.batch === "ALL") ||
+                  !slot.batch ||
+                  sess.batch === slot.batch)
+            );
+            return !hasSession;
+          })
+        : [];
 
     const icaKeySet = new Set(
       icaDocs.map(
         (doc) => `${doc.programmeId}:${doc.subjectId}:${doc.academicYear}:${doc.semester}`
       )
     );
-    const pendingIcaAllocations = allocations.filter(
-      (a) => !icaKeySet.has(`${a.programmeId}:${a.subjectId}:${a.academicYear}:${a.semester}`)
-    );
+    const pendingIcaAllocations = canReadIca
+      ? allocations.filter(
+          (a) => !icaKeySet.has(`${a.programmeId}:${a.subjectId}:${a.academicYear}:${a.semester}`)
+        )
+      : [];
 
     const draftTests = draftTestDocs
       .filter((d) => d.subjectId && d.programmeId)
@@ -682,7 +726,7 @@ router.get(
           })
         )
       ),
-      uniqueSubjectIds.length > 0
+      canReadQuestions && uniqueSubjectIds.length > 0
         ? Question.aggregate([
             {
               $match: {
@@ -733,14 +777,16 @@ router.get(
     const questionCountMap = new Map(
       questionBankCounts.map((row) => [row._id.toString(), row.count])
     );
-    const questionBankBySubject = Array.from(uniqueSubjectMap.values())
-      .map((subj) => ({
-        subjectId: subj.subjectId,
-        subjectCode: subj.subjectCode,
-        subjectName: subj.subjectName,
-        questionCount: questionCountMap.get(subj.subjectId) || 0,
-      }))
-      .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode));
+    const questionBankBySubject = canReadQuestions
+      ? Array.from(uniqueSubjectMap.values())
+          .map((subj) => ({
+            subjectId: subj.subjectId,
+            subjectCode: subj.subjectCode,
+            subjectName: subj.subjectName,
+            questionCount: questionCountMap.get(subj.subjectId) || 0,
+          }))
+          .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode))
+      : [];
 
     return res.json({
       summary: {
@@ -777,7 +823,7 @@ router.get(
 });
 
 // POST /api/faculty/notify-defaulters
-router.post("/notify-defaulters", requirePermission("attendance:notify"), async (req, res) => {
+router.post("/notify-defaulters", requirePermission("attendance:notify", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.user.userId)) {
       return res.status(400).json({ message: "Invalid user id" });
@@ -824,7 +870,20 @@ router.post("/notify-defaulters", requirePermission("attendance:notify"), async 
 // GET /api/faculty/allocations
 router.get(
   "/allocations",
-  requireAnyPermission(["attendance:read", "ica:read", "tests:read"]),
+  requireAnyPermission(
+    [
+      "attendance:read",
+      "attendance:mark",
+      "attendance:update",
+      "ica:read",
+      "ica:write",
+      "tests:read",
+      "tests:create",
+      "questions:read",
+      "questions:write",
+    ],
+    "faculty"
+  ),
   async (req, res) => {
   try {
     const activeAllocations = await getActiveTeacherAllocations(req.user.userId);
@@ -861,7 +920,18 @@ router.get(
 // GET /api/faculty/roster?allocationId=...
 router.get(
   "/roster",
-  requireAnyPermission(["attendance:read", "ica:read", "tests:read"]),
+  requireAnyPermission(
+    [
+      "attendance:read",
+      "attendance:mark",
+      "attendance:update",
+      "ica:read",
+      "ica:write",
+      "tests:read",
+      "tests:create",
+    ],
+    "faculty"
+  ),
   async (req, res) => {
   try {
     const { allocationId } = req.query;
@@ -899,7 +969,7 @@ router.get(
 });
 
 // GET /api/faculty/attendance?allocationId=...
-router.get("/attendance", requirePermission("attendance:read"), async (req, res) => {
+router.get("/attendance", requirePermission("attendance:read", "faculty"), async (req, res) => {
   try {
     const { allocationId } = req.query;
     if (!allocationId) {
@@ -936,7 +1006,7 @@ router.get("/attendance", requirePermission("attendance:read"), async (req, res)
 });
 
 // POST /api/faculty/attendance
-router.post("/attendance", requirePermission("attendance:mark"), async (req, res) => {
+router.post("/attendance", requirePermission("attendance:mark", "faculty"), async (req, res) => {
   try {
     const { allocationId, startTime, endTime, isExtra, records } = req.body || {};
 
@@ -1077,7 +1147,7 @@ router.post("/attendance", requirePermission("attendance:mark"), async (req, res
 });
 
 // PATCH /api/faculty/attendance/:sessionId/student
-router.patch("/attendance/:sessionId/student", requirePermission("attendance:update"), async (req, res) => {
+router.patch("/attendance/:sessionId/student", requirePermission("attendance:update", "faculty"), async (req, res) => {
   try {
     const { sessionId } = req.params;
     const { studentId, isPresent } = req.body || {};
@@ -1137,7 +1207,7 @@ router.patch("/attendance/:sessionId/student", requirePermission("attendance:upd
 });
 
 // GET /api/faculty/defaulters
-router.get("/defaulters", requirePermission("attendance:read"), async (req, res) => {
+router.get("/defaulters", requirePermission("attendance:read", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.user.userId)) {
       return res.status(400).json({ message: "Invalid user id" });
@@ -1152,7 +1222,7 @@ router.get("/defaulters", requirePermission("attendance:read"), async (req, res)
 });
 
 // GET /api/faculty/ica?allocationId=...&examType=...
-router.get("/ica", requirePermission("ica:read"), async (req, res) => {
+router.get("/ica", requirePermission("ica:read", "faculty"), async (req, res) => {
   try {
     const { allocationId, examType } = req.query;
     if (!allocationId || !examType) {
@@ -1214,7 +1284,7 @@ router.get("/ica", requirePermission("ica:read"), async (req, res) => {
 });
 
 // POST /api/faculty/ica/bulk
-router.post("/ica/bulk", requirePermission("ica:write"), async (req, res) => {
+router.post("/ica/bulk", requirePermission("ica:write", "faculty"), async (req, res) => {
   try {
     const { allocationId, examType, maxMarks, records } = req.body || {};
     if (!allocationId || !examType || !Array.isArray(records) || records.length === 0) {
@@ -1434,7 +1504,7 @@ async function hasSubjectAllocation(teacherId, subjectId) {
 }
 
 // GET /api/faculty/question-bank?subjectId=...
-router.get("/question-bank", requirePermission("questions:read"), async (req, res) => {
+router.get("/question-bank", requirePermission("questions:read", "faculty"), async (req, res) => {
   try {
     const { subjectId } = req.query;
     if (!isValidObjectId(subjectId)) {
@@ -1472,7 +1542,7 @@ router.get("/question-bank", requirePermission("questions:read"), async (req, re
 });
 
 // POST /api/faculty/question-bank
-router.post("/question-bank", requirePermission("questions:write"), async (req, res) => {
+router.post("/question-bank", requirePermission("questions:write", "faculty"), async (req, res) => {
   try {
     const { subjectId, questionText, options, correctOptionIndex, marks, topic } = req.body || {};
     if (!isValidObjectId(subjectId)) {
@@ -1518,7 +1588,7 @@ router.post("/question-bank", requirePermission("questions:write"), async (req, 
 });
 
 // POST /api/faculty/question-bank/bulk
-router.post("/question-bank/bulk", requirePermission("questions:write"), async (req, res) => {
+router.post("/question-bank/bulk", requirePermission("questions:write", "faculty"), async (req, res) => {
   try {
     const { subjectId, questions } = req.body || {};
     if (!isValidObjectId(subjectId)) {
@@ -1569,7 +1639,7 @@ router.post("/question-bank/bulk", requirePermission("questions:write"), async (
 });
 
 // DELETE /api/faculty/question-bank/:id
-router.delete("/question-bank/:id", requirePermission("questions:write"), async (req, res) => {
+router.delete("/question-bank/:id", requirePermission("questions:write", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid question id" });
@@ -1592,7 +1662,7 @@ router.delete("/question-bank/:id", requirePermission("questions:write"), async 
 });
 
 // GET /api/faculty/scheduled-tests
-router.get("/scheduled-tests", requirePermission("tests:read"), async (req, res) => {
+router.get("/scheduled-tests", requirePermission("tests:read", "faculty"), async (req, res) => {
   try {
     const docs = await ScheduledTest.find({
       teacherId: req.user.userId,
@@ -1639,7 +1709,7 @@ router.get("/scheduled-tests", requirePermission("tests:read"), async (req, res)
 });
 
 // POST /api/faculty/scheduled-tests
-router.post("/scheduled-tests", requirePermission("tests:create"), async (req, res) => {
+router.post("/scheduled-tests", requirePermission("tests:create", "faculty"), async (req, res) => {
   try {
     const {
       programmeId,
@@ -1814,7 +1884,7 @@ router.post("/scheduled-tests", requirePermission("tests:create"), async (req, r
 });
 
 // PATCH /api/faculty/scheduled-tests/:id
-router.patch("/scheduled-tests/:id", requirePermission("tests:create"), async (req, res) => {
+router.patch("/scheduled-tests/:id", requirePermission("tests:create", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -1903,7 +1973,7 @@ router.patch("/scheduled-tests/:id", requirePermission("tests:create"), async (r
 });
 
 // DELETE /api/faculty/scheduled-tests/:id
-router.delete("/scheduled-tests/:id", requirePermission("tests:create"), async (req, res) => {
+router.delete("/scheduled-tests/:id", requirePermission("tests:create", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -1942,7 +2012,7 @@ router.delete("/scheduled-tests/:id", requirePermission("tests:create"), async (
 });
 
 // POST /api/faculty/scheduled-tests/:id/publish
-router.post("/scheduled-tests/:id/publish", requirePermission("tests:publish"), async (req, res) => {
+router.post("/scheduled-tests/:id/publish", requirePermission("tests:publish", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -2000,7 +2070,7 @@ router.post("/scheduled-tests/:id/publish", requirePermission("tests:publish"), 
 });
 
 // GET /api/faculty/scheduled-tests/:id/results
-router.get("/scheduled-tests/:id/results", requirePermission("tests:read"), async (req, res) => {
+router.get("/scheduled-tests/:id/results", requirePermission("tests:read", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -2077,7 +2147,7 @@ router.get("/scheduled-tests/:id/results", requirePermission("tests:read"), asyn
 // PATCH /api/faculty/scheduled-tests/:id/attendance-session
 router.patch(
   "/scheduled-tests/:id/attendance-session",
-  requireAnyPermission(["tests:create", "attendance:update"]),
+  requireAnyPermission(["tests:create", "attendance:update"], "faculty"),
   async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
@@ -2164,7 +2234,7 @@ async function syncTestMarksToIca({ test, sessionDoc, teacherId }) {
 }
 
 // POST /api/faculty/scheduled-tests/:id/attendance
-router.post("/scheduled-tests/:id/attendance", requirePermission("attendance:mark"), async (req, res) => {
+router.post("/scheduled-tests/:id/attendance", requirePermission("attendance:mark", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -2256,7 +2326,7 @@ router.post("/scheduled-tests/:id/attendance", requirePermission("attendance:mar
 });
 
 // GET /api/faculty/timetable
-router.get("/timetable", requirePermission("timetable:read"), async (req, res) => {
+router.get("/timetable", requirePermission("timetable:read", "faculty"), async (req, res) => {
   try {
     const slots = await TimetableSlot.find({
       teacherId: req.user.userId,
@@ -2294,7 +2364,7 @@ router.get("/timetable", requirePermission("timetable:read"), async (req, res) =
 });
 
 // GET /api/faculty/notifications
-router.get("/notifications", requirePermission("notifications:read"), async (req, res) => {
+router.get("/notifications", requirePermission("notifications:read", "faculty"), async (req, res) => {
   try {
     await notifyEndedQuizzes({ teacherId: req.user.userId });
 
@@ -2324,7 +2394,7 @@ router.get("/notifications", requirePermission("notifications:read"), async (req
 });
 
 // PATCH /api/faculty/notifications/read-all
-router.patch("/notifications/read-all", requirePermission("notifications:update"), async (req, res) => {
+router.patch("/notifications/read-all", requirePermission("notifications:update", "faculty"), async (req, res) => {
   try {
     await Notification.updateMany(
       { recipientId: req.user.userId, isRead: false },
@@ -2337,7 +2407,7 @@ router.patch("/notifications/read-all", requirePermission("notifications:update"
 });
 
 // PATCH /api/faculty/notifications/:id/read
-router.patch("/notifications/:id/read", requirePermission("notifications:update"), async (req, res) => {
+router.patch("/notifications/:id/read", requirePermission("notifications:update", "faculty"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid notification id" });

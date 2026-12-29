@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TimetableUploadModal from "../components/TimetableUploadModal";
-import { can, canAny } from "../utils/rbac";
+import { PORTALS, PORTAL_LABELS, canAnyInPortal, canInPortal } from "../utils/rbac";
 import "./AdminPage.css";
 
 const TABS = [
@@ -31,66 +31,91 @@ const RBAC_RESOURCE_ORDER = [
   "rbac",
 ];
 
-const ROLE_APPLICABLE_PERMISSIONS = {
-  student: new Set([
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-    "tests:attempt",
-    "timetable:read",
-    "notifications:read",
-    "notifications:update",
-  ]),
-  faculty: new Set([
-    "attendance:read",
-    "attendance:mark",
-    "attendance:update",
-    "attendance:notify",
-    "ica:read",
-    "ica:write",
-    "tests:read",
-    "tests:create",
-    "tests:publish",
-    "questions:read",
-    "questions:write",
-    "timetable:read",
-    "notifications:read",
-    "notifications:update",
-  ]),
-  org_admin: new Set([
-    "users:read",
-    "users:manage",
-    "hierarchy:read",
-    "hierarchy:manage",
-    "timetable:read",
-    "timetable:manage",
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-  ]),
-  institute_admin: new Set([
-    "users:read",
-    "users:manage",
-    "hierarchy:read",
-    "hierarchy:manage",
-    "timetable:read",
-    "timetable:manage",
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-  ]),
-  college_admin: new Set([
-    "users:read",
-    "users:manage",
-    "hierarchy:read",
-    "hierarchy:manage",
-    "timetable:read",
-    "timetable:manage",
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-  ]),
-};
+function canAccessAdminTab(user, tabKey) {
+  if (tabKey === "users") return canAnyInPortal(user, ["users:read", "users:manage"], "admin");
+  if (tabKey === "attendance") return canAnyInPortal(user, ["attendance:read", "hierarchy:manage"], "admin");
+  if (tabKey === "ica") return canAnyInPortal(user, ["ica:read", "hierarchy:manage"], "admin");
+  if (tabKey === "rbac") return canInPortal(user, "rbac:manage", "admin");
+  return canAnyInPortal(user, ["hierarchy:read", "hierarchy:manage"], "admin");
+}
+
+function isLockedPortalPermission(role, portalKey, perm) {
+  return (
+    role?.code === "super_admin" &&
+    portalKey === "admin" &&
+    perm?.key === "rbac:manage"
+  );
+}
+
+function normalizeRbacPortals(permsRes, rolesRes) {
+  const portals = permsRes?.portals || rolesRes?.portals;
+  if (Array.isArray(portals) && portals.length > 0) {
+    return portals;
+  }
+  const portalPermissionKeys =
+    permsRes?.portalPermissionKeys || rolesRes?.portalPermissionKeys || {};
+  const portalLabels =
+    permsRes?.portalLabels || rolesRes?.portalLabels || PORTAL_LABELS;
+  return PORTALS.map((key) => ({
+    key,
+    label: portalLabels[key] || PORTAL_LABELS[key] || key,
+    permissionKeys: Array.isArray(portalPermissionKeys[key])
+      ? portalPermissionKeys[key]
+      : [],
+  }));
+}
+
+function buildPortalPermMap(role, permissions, portalDefs) {
+  const result = {
+    student: new Set(),
+    faculty: new Set(),
+    admin: new Set(),
+  };
+  if (!role) return result;
+
+  const keyToId = new Map(permissions.map((p) => [p.key, String(p._id)]));
+  const idToPerm = new Map(permissions.map((p) => [String(p._id), p]));
+
+  for (const portal of PORTALS) {
+    const def = portalDefs.find((p) => p.key === portal);
+    const allowedKeys = def ? new Set(def.permissionKeys || []) : null;
+    const idsFromRole = role.portalPermissionIds?.[portal];
+    const keysFromRole = role.portalPermissions?.[portal];
+
+    if (Array.isArray(idsFromRole)) {
+      for (const rawId of idsFromRole) {
+        const id = String(rawId);
+        const perm = idToPerm.get(id);
+        if (perm && (!allowedKeys || allowedKeys.has(perm.key))) {
+          result[portal].add(id);
+        }
+      }
+    } else if (Array.isArray(keysFromRole)) {
+      for (const key of keysFromRole) {
+        if (allowedKeys && !allowedKeys.has(key)) continue;
+        const id = keyToId.get(key);
+        if (id) result[portal].add(id);
+      }
+    } else {
+      for (const entry of role.permissions || []) {
+        const key = typeof entry === "object" ? entry?.key : null;
+        const rawId = typeof entry === "object" ? entry?._id : entry;
+        const id = rawId && idToPerm.has(String(rawId)) ? String(rawId) : keyToId.get(key);
+        const perm = id ? idToPerm.get(id) : null;
+        if (perm && (!allowedKeys || allowedKeys.has(perm.key))) {
+          result[portal].add(id);
+        }
+      }
+    }
+
+    if (role.code === "super_admin" && portal === "admin") {
+      const rbacManageId = keyToId.get("rbac:manage");
+      if (rbacManageId) result.admin.add(rbacManageId);
+    }
+  }
+
+  return result;
+}
 
 const OVERVIEW_META = {
   organizations: { tab: "organizations", label: "Organizations" },
@@ -545,10 +570,15 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     const prefillTab = sessionStorage.getItem("admin_prefill_tab");
     if (prefillTab !== null) {
       sessionStorage.removeItem("admin_prefill_tab");
-      if (TABS.some((t) => t.key === prefillTab)) return prefillTab;
+      if (TABS.some((t) => t.key === prefillTab) && canAccessAdminTab(user, prefillTab)) {
+        return prefillTab;
+      }
     }
     const param = new URLSearchParams(window.location.search).get("tab");
-    return TABS.some((t) => t.key === param) ? param : "users";
+    if (TABS.some((t) => t.key === param) && canAccessAdminTab(user, param)) {
+      return param;
+    }
+    return TABS.find((t) => canAccessAdminTab(user, t.key))?.key || "users";
   });
   const [overview, setOverview] = useState(null);
   const [items, setItems] = useState([]);
@@ -588,23 +618,19 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   const [organizationFilter, setOrganizationFilter] = useState("");
   const [academicYear, setAcademicYear] = useState("2026-27");
 
-  const canManageRbac = Boolean(
-    can(user, "rbac:manage") || (user?.role === "admin" && user?.adminType === "super_admin")
+  const isSuperAdmin = Boolean(
+    user?.role === "admin" && (user?.adminType || "super_admin") === "super_admin"
   );
+  const canManageRbac = canInPortal(user, "rbac:manage", "admin");
+  const canManageTimetable = canInPortal(user, "timetable:manage", "admin");
   const canAccessTab = useCallback(
-    (tabKey) => {
-      if (tabKey === "users") return canAny(user, ["users:read", "users:manage"]);
-      if (tabKey === "attendance") return canAny(user, ["attendance:read", "hierarchy:manage"]);
-      if (tabKey === "ica") return canAny(user, ["ica:read", "hierarchy:manage"]);
-      if (tabKey === "rbac") return canManageRbac;
-      return canAny(user, ["hierarchy:read", "hierarchy:manage"]);
-    },
-    [user, canManageRbac]
+    (tabKey) => canAccessAdminTab(user, tabKey),
+    [user]
   );
   const canManageActiveTab = useMemo(() => {
-    if (activeTab === "users") return can(user, "users:manage");
+    if (activeTab === "users") return canInPortal(user, "users:manage", "admin");
     if (activeTab === "rbac") return canManageRbac;
-    return can(user, "hierarchy:manage");
+    return canInPortal(user, "hierarchy:manage", "admin");
   }, [activeTab, user, canManageRbac]);
 
   useEffect(() => {
@@ -617,10 +643,18 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   }, [activeTab, canAccessTab, programmesOnly]);
   const [rbacRoles, setRbacRoles] = useState([]);
   const [rbacPermissions, setRbacPermissions] = useState([]);
+  const [rbacPortals, setRbacPortals] = useState([]);
   const [rbacLoading, setRbacLoading] = useState(false);
   const [selectedRoleId, setSelectedRoleId] = useState("");
-  const [selectedPermIds, setSelectedPermIds] = useState(() => new Set());
+  const selectedRoleIdRef = useRef("");
+  const [activePortalTab, setActivePortalTab] = useState("student");
+  const [selectedPortalPermIds, setSelectedPortalPermIds] = useState(() => ({
+    student: new Set(),
+    faculty: new Set(),
+    admin: new Set(),
+  }));
   const [rbacSaving, setRbacSaving] = useState(false);
+  const [savingPortal, setSavingPortal] = useState("");
   const [newRoleModal, setNewRoleModal] = useState(null);
   const [assigningUserId, setAssigningUserId] = useState("");
 
@@ -716,7 +750,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
 
   useEffect(() => {
     let active = true;
-    if (activeTab === "rbac") {
+    if (activeTab === "rbac" || (!programmesOnly && !canAccessTab(activeTab))) {
       setLoadedKey(requestKey);
       return () => {
         active = false;
@@ -746,15 +780,25 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     return () => {
       active = false;
     };
-  }, [activeTab, includeDeleted, page, requestKey, apiCall]);
+  }, [activeTab, includeDeleted, page, requestKey, apiCall, programmesOnly, canAccessTab]);
 
   const loadRbacRoles = useCallback(async () => {
     if (!canManageRbac) return [];
     const res = await apiCall("/api/rbac/roles");
     const rolesList = Array.isArray(res) ? res : res.roles || res.items || [];
     setRbacRoles(rolesList);
+    if (!Array.isArray(res) && (res?.portals || res?.portalPermissionKeys)) {
+      setRbacPortals(normalizeRbacPortals(null, res));
+    }
     return rolesList;
   }, [apiCall, canManageRbac]);
+
+  const applySelectedRole = useCallback((role, perms, portals) => {
+    const nextId = role?._id || "";
+    selectedRoleIdRef.current = nextId;
+    setSelectedRoleId(nextId);
+    setSelectedPortalPermIds(buildPortalPermMap(role || null, perms, portals));
+  }, []);
 
   useEffect(() => {
     if (!canManageRbac) return undefined;
@@ -775,11 +819,14 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
           const permsList = Array.isArray(permsRes)
             ? permsRes
             : permsRes.permissions || permsRes.items || [];
+          const nextPortals = normalizeRbacPortals(permsRes, rolesRes);
           setRbacRoles(rolesList);
           setRbacPermissions(permsList);
-          setSelectedRoleId((prev) =>
-            prev && rolesList.some((r) => r._id === prev) ? prev : rolesList[0]?._id || ""
-          );
+          setRbacPortals(nextPortals);
+          const prevId = selectedRoleIdRef.current;
+          const targetRole =
+            (prevId && rolesList.find((r) => r._id === prevId)) || rolesList[0] || null;
+          applySelectedRole(targetRole, permsList, nextPortals);
           setError("");
         } else {
           await loadRbacRoles();
@@ -793,58 +840,52 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     return () => {
       active = false;
     };
-  }, [activeTab, canManageRbac, apiCall, loadRbacRoles]);
+  }, [activeTab, canManageRbac, apiCall, loadRbacRoles, applySelectedRole]);
 
   const selectedRole = useMemo(
     () => rbacRoles.find((r) => r._id === selectedRoleId) || null,
     [rbacRoles, selectedRoleId]
   );
 
-  useEffect(() => {
-    if (!selectedRole) {
-      setSelectedPermIds(new Set());
-      return;
-    }
-    const rawPerms = selectedRole.permissions || [];
-    const keyToId = new Map(rbacPermissions.map((p) => [p.key, p._id]));
-    const idSet = new Set(rbacPermissions.map((p) => p._id));
-    const next = new Set();
-    for (const entry of rawPerms) {
-      if (typeof entry === "string") {
-        if (idSet.has(entry)) next.add(entry);
-        else if (keyToId.has(entry)) next.add(keyToId.get(entry));
-      } else if (entry && typeof entry === "object") {
-        if (entry._id && idSet.has(entry._id)) next.add(entry._id);
-        else if (entry.key && keyToId.has(entry.key)) next.add(keyToId.get(entry.key));
+  const portalSections = useMemo(() => {
+    const sourcePortals = rbacPortals.length
+      ? rbacPortals
+      : PORTALS.map((key) => ({
+          key,
+          label: PORTAL_LABELS[key],
+          permissionKeys: [],
+        }));
+    const orderMap = new Map(PORTALS.map((p, idx) => [p, idx]));
+    const ordered = [...sourcePortals].sort(
+      (a, b) => (orderMap.get(a.key) ?? 99) - (orderMap.get(b.key) ?? 99)
+    );
+
+    return ordered.map((portal) => {
+      const allowedSet = new Set(portal.permissionKeys || []);
+      const portalPerms = rbacPermissions.filter((p) => allowedSet.has(p.key));
+      const groups = new Map();
+      for (const p of portalPerms) {
+        const res = p.resource || "other";
+        if (!groups.has(res)) groups.set(res, []);
+        groups.get(res).push(p);
       }
-    }
-    setSelectedPermIds(next);
-  }, [selectedRole, rbacPermissions]);
-
-  const visiblePermissions = useMemo(() => {
-    const allowedSet = selectedRole ? ROLE_APPLICABLE_PERMISSIONS[selectedRole.code] : null;
-    if (!allowedSet) return rbacPermissions;
-    return rbacPermissions.filter((p) => allowedSet.has(p.key));
-  }, [rbacPermissions, selectedRole]);
-
-  const groupedPermissions = useMemo(() => {
-    const groups = new Map();
-    for (const p of visiblePermissions) {
-      const res = p.resource || "other";
-      if (!groups.has(res)) groups.set(res, []);
-      groups.get(res).push(p);
-    }
-    const orderedKeys = [
-      ...RBAC_RESOURCE_ORDER.filter((k) => groups.has(k)),
-      ...Array.from(groups.keys())
-        .filter((k) => !RBAC_RESOURCE_ORDER.includes(k))
-        .sort(),
-    ];
-    return orderedKeys.map((resource) => ({
-      resource,
-      permissions: groups.get(resource),
-    }));
-  }, [visiblePermissions]);
+      const orderedKeys = [
+        ...RBAC_RESOURCE_ORDER.filter((k) => groups.has(k)),
+        ...Array.from(groups.keys())
+          .filter((k) => !RBAC_RESOURCE_ORDER.includes(k))
+          .sort(),
+      ];
+      return {
+        key: portal.key,
+        label: portal.label || PORTAL_LABELS[portal.key] || portal.key,
+        permissions: portalPerms,
+        groups: orderedKeys.map((resource) => ({
+          resource,
+          permissions: groups.get(resource),
+        })),
+      };
+    });
+  }, [rbacPortals, rbacPermissions]);
 
   const anyModalOpen = Boolean(editor || moveModal || reassignModal || newRoleModal);
 
@@ -956,8 +997,11 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       });
       const created = res.role || res;
       const rolesList = await loadRbacRoles();
-      if (created?._id) setSelectedRoleId(created._id);
-      else if (rolesList.length) setSelectedRoleId(rolesList[rolesList.length - 1]._id);
+      const createdRole =
+        (created?._id && rolesList.find((r) => r._id === created._id)) ||
+        rolesList[rolesList.length - 1] ||
+        null;
+      applySelectedRole(createdRole, rbacPermissions, rbacPortals);
       setNewRoleModal(null);
       setToast("Custom role created.");
     } catch (err) {
@@ -995,7 +1039,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       await apiCall(`/api/rbac/roles/${role._id}`, { method: "DELETE" });
       const rolesList = await loadRbacRoles();
       if (selectedRoleId === role._id) {
-        setSelectedRoleId(rolesList[0]?._id || "");
+        applySelectedRole(rolesList[0] || null, rbacPermissions, rbacPortals);
       }
       setToast(`Role "${role.name}" deleted.`);
     } catch (err) {
@@ -1005,48 +1049,96 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     }
   }
 
-  function togglePermission(permId) {
-    setSelectedPermIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(permId)) next.delete(permId);
-      else next.add(permId);
-      return next;
+  function togglePortalPermission(portalKey, perm) {
+    if (isLockedPortalPermission(selectedRole, portalKey, perm)) return;
+    const permId = String(perm._id);
+    setSelectedPortalPermIds((prev) => {
+      const nextPortal = new Set(prev[portalKey] || []);
+      if (nextPortal.has(permId)) nextPortal.delete(permId);
+      else nextPortal.add(permId);
+      return { ...prev, [portalKey]: nextPortal };
     });
   }
 
-  function toggleResourcePermissions(perms) {
-    const allChecked = perms.every((p) => selectedPermIds.has(p._id));
-    setSelectedPermIds((prev) => {
-      const next = new Set(prev);
-      for (const p of perms) {
-        if (allChecked) next.delete(p._id);
-        else next.add(p._id);
+  function togglePortalResourcePermissions(portalKey, perms) {
+    const editable = perms.filter(
+      (p) => !isLockedPortalPermission(selectedRole, portalKey, p)
+    );
+    if (editable.length === 0) return;
+    setSelectedPortalPermIds((prev) => {
+      const nextPortal = new Set(prev[portalKey] || []);
+      const allChecked = editable.every((p) => nextPortal.has(String(p._id)));
+      for (const p of editable) {
+        const id = String(p._id);
+        if (allChecked) nextPortal.delete(id);
+        else nextPortal.add(id);
       }
-      return next;
+      return { ...prev, [portalKey]: nextPortal };
     });
   }
 
   async function handleSavePermissions() {
     if (!selectedRole) return;
+
     setError("");
     setToast("");
-    setRbacSaving(true);
+    setSavingPortal("all");
     try {
-      const visibleIdSet = new Set(visiblePermissions.map((p) => p._id));
-      const permissionIds = Array.from(selectedPermIds).filter((id) => visibleIdSet.has(id));
-      const permissionKeys = visiblePermissions
-        .filter((p) => selectedPermIds.has(p._id))
-        .map((p) => p.key);
-      await apiCall(`/api/rbac/roles/${selectedRole._id}/permissions`, {
+      const portalPermissionsPayload = {};
+      for (const section of portalSections) {
+        const sectionPermIds = new Set(section.permissions.map((p) => String(p._id)));
+        const portalSet = selectedPortalPermIds[section.key] || new Set();
+        const permissionIds = Array.from(portalSet).filter((id) => sectionPermIds.has(id));
+
+        if (selectedRole.code === "super_admin" && section.key === "admin") {
+          const rbacManagePerm = section.permissions.find((p) => p.key === "rbac:manage");
+          if (rbacManagePerm && !permissionIds.includes(String(rbacManagePerm._id))) {
+            permissionIds.push(String(rbacManagePerm._id));
+          }
+        }
+        portalPermissionsPayload[section.key] = permissionIds;
+      }
+
+      const res = await apiCall(`/api/rbac/roles/${selectedRole._id}/permissions`, {
         method: "PUT",
-        body: JSON.stringify({ permissionIds, permissionKeys }),
+        body: JSON.stringify({ portalPermissions: portalPermissionsPayload }),
       });
-      await loadRbacRoles();
+
+      setRbacRoles((prev) =>
+        prev.map((role) =>
+          role._id === selectedRole._id
+            ? {
+                ...role,
+                portals: res.portals ?? role.portals,
+                portalPermissions: res.portalPermissions ?? role.portalPermissions,
+                portalPermissionIds: res.portalPermissionIds ?? role.portalPermissionIds,
+                permissionCount:
+                  typeof res.permissionCount === "number"
+                    ? res.permissionCount
+                    : role.permissionCount,
+              }
+            : role
+        )
+      );
+
+      if (res.portalPermissionIds && typeof res.portalPermissionIds === "object") {
+        setSelectedPortalPermIds((prev) => {
+          const next = { ...prev };
+          for (const section of portalSections) {
+            const ids = res.portalPermissionIds[section.key];
+            if (Array.isArray(ids)) {
+              next[section.key] = new Set(ids.map(String));
+            }
+          }
+          return next;
+        });
+      }
+
       setToast(`Permissions saved for "${selectedRole.name}".`);
     } catch (err) {
       setError(err.message);
     } finally {
-      setRbacSaving(false);
+      setSavingPortal("");
     }
   }
 
@@ -1529,13 +1621,13 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
           <div className="programs-heading-title"><span aria-hidden="true">⌂</span><div><h1>Programs</h1><p>{items.filter((item) => !item.isDeleted).length} records in all organizations</p></div></div>
           <div className="programs-heading-actions"><div className="programs-view-toggle"><button type="button" onClick={() => onNavigate?.("/admin/graph")}>♧ &nbsp;Graph</button><button type="button" className={viewMode === "list" ? "selected" : ""} onClick={() => { setViewMode("list"); localStorage.setItem("admin_view_mode", "list"); }}>▤ &nbsp;Table</button><button type="button" className={viewMode === "grid" ? "selected" : ""} onClick={() => { setViewMode("grid"); localStorage.setItem("admin_view_mode", "grid"); }}>▦ &nbsp;Grid</button></div>{canManageActiveTab && <button type="button" className="programs-create-btn" onClick={openCreate}>＋ New program</button>}</div>
         </header>
-      ) : overview && (
+      ) : (overview || canManageRbac) && (
         <section className="admin-overview-banner" aria-label="Database overview">
-          {Object.keys(OVERVIEW_META).map((k) => {
+          {overview && Object.keys(OVERVIEW_META).map((k) => {
             const v = overview[k];
             if (!v) return null;
             const meta = OVERVIEW_META[k];
-            const adminType = user?.adminType || "super_admin";
+            const adminType = user?.role === "admin" ? user?.adminType || "super_admin" : null;
             if (adminType === "org_admin" && meta.tab === "organizations") return null;
             if (
               adminType === "institute_admin" &&
@@ -1648,7 +1740,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                         <button
                           type="button"
                           className="rbac-role-select-btn"
-                          onClick={() => setSelectedRoleId(role._id)}
+                          onClick={() => applySelectedRole(role, rbacPermissions, rbacPortals)}
                           aria-selected={isSelected}
                         >
                           <div className="rbac-role-top">
@@ -1703,18 +1795,24 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                   </h2>
                   <p className="rbac-panel-sub">
                     {selectedRole
-                      ? `${visiblePermissions.filter((p) => selectedPermIds.has(p._id)).length} of ${visiblePermissions.length} applicable permissions enabled`
+                      ? `${portalSections.filter((s) =>
+                          s.permissions.some(
+                            (p) =>
+                              (selectedPortalPermIds[s.key] || new Set()).has(String(p._id)) ||
+                              isLockedPortalPermission(selectedRole, s.key, p)
+                          )
+                        ).length} of ${portalSections.length} portals active · Switch tabs to configure each portal`
                       : "Choose a role from the list"}
                   </p>
                 </div>
-                {selectedRole && (
+                {selectedRole && portalSections.length > 0 && (
                   <button
                     type="button"
-                    className="admin-action-btn"
-                    disabled={rbacSaving || rbacLoading}
+                    className="admin-action-btn rbac-portal-save-btn"
+                    disabled={rbacLoading || Boolean(savingPortal)}
                     onClick={handleSavePermissions}
                   >
-                    {rbacSaving ? "Saving..." : "Save Permissions"}
+                    {savingPortal ? "Saving..." : "Save Permissions"}
                   </button>
                 )}
               </div>
@@ -1722,46 +1820,184 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                 <p className="admin-muted">Loading permissions...</p>
               ) : !selectedRole ? (
                 <p className="admin-muted">Select a role to configure its permissions.</p>
-              ) : groupedPermissions.length === 0 ? (
-                <p className="admin-muted">No permissions available.</p>
-              ) : (
-                <div className="rbac-matrix-groups">
-                  {groupedPermissions.map(({ resource, permissions }) => {
-                    const allChecked = permissions.every((p) => selectedPermIds.has(p._id));
-                    return (
-                      <div key={resource} className="rbac-resource-group">
-                        <div className="rbac-resource-header">
-                          <span className="rbac-resource-title">{resource}</span>
+              ) : portalSections.length === 0 ? (
+                <p className="admin-muted">No portal permissions available.</p>
+              ) : (() => {
+                const activeSection =
+                  portalSections.find((s) => s.key === activePortalTab) || portalSections[0];
+                const portalSet = selectedPortalPermIds[activeSection.key] || new Set();
+                const enabledCount = activeSection.permissions.filter(
+                  (p) =>
+                    portalSet.has(String(p._id)) ||
+                    isLockedPortalPermission(selectedRole, activeSection.key, p)
+                ).length;
+                const totalCount = activeSection.permissions.length;
+
+                return (
+                  <div className="rbac-portal-tabs-wrap">
+                    <div
+                      className="rbac-portal-tabs"
+                      role="tablist"
+                      aria-label="Portal permissions"
+                    >
+                      {portalSections.map((section) => {
+                        const isActive = activeSection.key === section.key;
+                        const tabSet = selectedPortalPermIds[section.key] || new Set();
+                        const tabEnabledCount = section.permissions.filter(
+                          (p) =>
+                            tabSet.has(String(p._id)) ||
+                            isLockedPortalPermission(selectedRole, section.key, p)
+                        ).length;
+                        const tabTotalCount = section.permissions.length;
+                        return (
                           <button
+                            key={section.key}
+                            id={`rbac-portal-tab-${section.key}`}
                             type="button"
-                            className="mini-btn"
-                            onClick={() => toggleResourcePermissions(permissions)}
+                            role="tab"
+                            aria-selected={isActive}
+                            aria-controls={`rbac-portal-panel-${section.key}`}
+                            className={`rbac-portal-tab ${isActive ? "active" : ""}`}
+                            onClick={() => setActivePortalTab(section.key)}
                           >
-                            {allChecked ? "Clear all" : "Select all"}
-                          </button>
-                        </div>
-                        <div className="rbac-perm-grid">
-                          {permissions.map((perm) => (
-                            <label
-                              key={perm._id}
-                              className="rbac-perm-checkbox"
-                              title={perm.description || perm.key}
+                            <span>{section.label}</span>
+                            <span
+                              className="rbac-portal-tab-count"
+                              aria-label={`${tabEnabledCount} of ${tabTotalCount} permissions enabled`}
                             >
-                              <input
-                                type="checkbox"
-                                checked={selectedPermIds.has(perm._id)}
-                                onChange={() => togglePermission(perm._id)}
-                              />
-                              <span className="rbac-perm-action">{perm.action}</span>
-                              <span className="rbac-perm-key">{perm.key}</span>
-                            </label>
-                          ))}
+                              {tabEnabledCount} / {tabTotalCount}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <section
+                      key={activeSection.key}
+                      id={`rbac-portal-panel-${activeSection.key}`}
+                      role="tabpanel"
+                      aria-labelledby={`rbac-portal-tab-${activeSection.key}`}
+                      aria-label={activeSection.label}
+                      className="rbac-portal-section"
+                    >
+                      <div className="rbac-portal-header">
+                        <div className="rbac-portal-heading">
+                          <h3 className="rbac-portal-title">{activeSection.label}</h3>
+                          <span
+                            className="rbac-portal-badge"
+                            aria-label={`${enabledCount} of ${totalCount} permissions enabled`}
+                          >
+                            {enabledCount} / {totalCount}
+                          </span>
                         </div>
                       </div>
-                    );
-                  })}
-                </div>
-              )}
+                      {activeSection.groups.length === 0 ? (
+                        <p className="admin-muted">No permissions configured for this portal.</p>
+                      ) : (
+                        <div className="rbac-matrix-groups">
+                          {activeSection.groups.map(({ resource, permissions }) => {
+                            const editablePerms = permissions.filter(
+                              (p) =>
+                                !isLockedPortalPermission(selectedRole, activeSection.key, p)
+                            );
+                            const allChecked =
+                              editablePerms.length > 0 &&
+                              editablePerms.every((p) => portalSet.has(String(p._id)));
+
+                            return (
+                              <div
+                                key={`${activeSection.key}-${resource}`}
+                                className="rbac-resource-group"
+                              >
+                                <div className="rbac-resource-header">
+                                  <span className="rbac-resource-title">{resource}</span>
+                                  {editablePerms.length > 0 && (
+                                    <button
+                                      type="button"
+                                      className="mini-btn"
+                                      onClick={() =>
+                                        togglePortalResourcePermissions(
+                                          activeSection.key,
+                                          permissions
+                                        )
+                                      }
+                                    >
+                                      {allChecked ? "Clear all" : "Select all"}
+                                    </button>
+                                  )}
+                                </div>
+                                <div className="rbac-perm-grid">
+                                  {permissions.map((perm) => {
+                                    const locked = isLockedPortalPermission(
+                                      selectedRole,
+                                      activeSection.key,
+                                      perm
+                                    );
+                                    const checked =
+                                      locked || portalSet.has(String(perm._id));
+
+                                    return (
+                                      <label
+                                        key={`${activeSection.key}-${perm._id}`}
+                                        className={`rbac-perm-checkbox ${locked ? "locked" : ""}`}
+                                        title={
+                                          locked
+                                            ? "Locked for Super Admin so admins cannot lock themselves out"
+                                            : perm.description || perm.key
+                                        }
+                                      >
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          disabled={locked}
+                                          onChange={() =>
+                                            togglePortalPermission(activeSection.key, perm)
+                                          }
+                                        />
+                                        <span className="rbac-perm-action">{perm.action}</span>
+                                        <span className="rbac-perm-key">{perm.key}</span>
+                                        {locked && (
+                                          <span
+                                            className="rbac-lock-badge"
+                                            aria-label="Locked"
+                                          >
+                                            <svg
+                                              width="11"
+                                              height="11"
+                                              viewBox="0 0 24 24"
+                                              fill="none"
+                                              stroke="currentColor"
+                                              strokeWidth="2.4"
+                                              strokeLinecap="round"
+                                              strokeLinejoin="round"
+                                              aria-hidden="true"
+                                            >
+                                              <rect
+                                                x="3"
+                                                y="11"
+                                                width="18"
+                                                height="11"
+                                                rx="2"
+                                                ry="2"
+                                              />
+                                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
+                                            </svg>
+                                            Locked
+                                          </span>
+                                        )}
+                                      </label>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </section>
+                  </div>
+                );
+              })()}
             </div>
           </div>
         ) : (
@@ -1821,6 +2057,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
           />
+        {canManageTimetable && (
           <button
             type="button"
             className="admin-action-btn secondary"
@@ -1828,6 +2065,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
           >
             Timetable CSV
           </button>
+        )}
           {programmesOnly && <><select className="programs-filter" value={programLevel} onChange={(e) => setProgramLevel(e.target.value)}><option value="All levels">Program Level</option>{["Undergraduate", "Postgraduate", "Diploma"].map((value) => <option key={value}>{value}</option>)}</select><select className="programs-filter" value={deliveryMode} onChange={(e) => setDeliveryMode(e.target.value)}><option value="All modes">Delivery Mode</option>{["On Campus", "Online", "Hybrid"].map((value) => <option key={value}>{value}</option>)}</select><div className="programs-more-wrap"><button type="button" className="programs-filter" onClick={() => setMoreFiltersOpen((open) => !open)}>More filters⌄</button>{moreFiltersOpen && <div className="programs-filter-popover"><label>Include inactive programs<select value={includeDeleted ? "yes" : "no"} onChange={(e) => setIncludeDeleted(e.target.value === "yes")}><option value="no">Active programs</option><option value="yes">Include inactive</option></select></label><button type="button" onClick={() => { setProgramLevel("All levels"); setDeliveryMode("All modes"); setOrganizationFilter(""); setIncludeDeleted(false); }}>Reset filters</button></div>}</div></>}
           <label className="admin-toggle">
             <input
@@ -2012,7 +2250,11 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
           );
         })()}
 
-        {loading ? (
+        {!programmesOnly && !canAccessTab(activeTab) ? (
+          <p className="admin-muted">
+            No Admin Portal sections are available for your current permissions.
+          </p>
+        ) : loading ? (
           <p className="admin-muted">Loading {currentTabMeta.label}...</p>
         ) : !programmesOnly || viewMode === "grid" ? (
           <div className="admin-grid">
@@ -2037,23 +2279,25 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                       <div className="programs-card-top">
                         <span className="programs-cap">♧</span>
                         <span className="programs-code">PROGRAM • {item.programmeCode}</span>
-                        <details className="programs-menu">
-                          <summary aria-label={`Actions for ${item.name}`}>⋮</summary>
-                          <div className="programs-menu-list">
-                            <button type="button" onClick={() => openEdit(item)}>
-                              Edit program
-                            </button>
-                            {!item.isDeleted ? (
-                              <button type="button" onClick={() => handleSoftDelete(item._id)}>
-                                Deactivate
+                        {canManageActiveTab && (
+                          <details className="programs-menu">
+                            <summary aria-label={`Actions for ${item.name}`}>⋮</summary>
+                            <div className="programs-menu-list">
+                              <button type="button" onClick={() => openEdit(item)}>
+                                Edit program
                               </button>
-                            ) : (
-                              <button type="button" onClick={() => handleRestore(item._id)}>
-                                Restore
-                              </button>
-                            )}
-                          </div>
-                        </details>
+                              {!item.isDeleted ? (
+                                <button type="button" onClick={() => handleSoftDelete(item._id)}>
+                                  Deactivate
+                                </button>
+                              ) : (
+                                <button type="button" onClick={() => handleRestore(item._id)}>
+                                  Restore
+                                </button>
+                              )}
+                            </div>
+                          </details>
+                        )}
                       </div>
                       <h2>{item.name}</h2>
                       <div className="hierarchy-flow">
@@ -2087,7 +2331,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                         </details>
                       </div>
                       <div className="programs-facts"><div>{item.level || "Undergraduate"}<small>Level</small></div><div>{item.deliveryMode || "On Campus"}<small>Mode</small></div><div>{item.credits ?? 120} Credits<small>Credits</small></div><div>{hierarchy.orgName}<small>Organization</small></div></div>
-                      <div className="programs-card-footer"><span title={item._id}>{`PRG-${String(item._id).slice(0, 8)}...`} <button type="button" onClick={() => navigator.clipboard?.writeText(item._id)} aria-label="Copy program ID">▢</button></span><span className="programs-status">{item.isDeleted ? "Inactive" : "Active"}<button type="button" role="switch" aria-checked={!item.isDeleted} aria-label={`${item.isDeleted ? "Activate" : "Deactivate"} ${item.name}`} onClick={() => item.isDeleted ? handleRestore(item._id) : handleSoftDelete(item._id)} className={`programs-switch ${item.isDeleted ? "off" : ""}`} /></span></div>
+                      <div className="programs-card-footer"><span title={item._id}>{`PRG-${String(item._id).slice(0, 8)}...`} <button type="button" onClick={() => navigator.clipboard?.writeText(item._id)} aria-label="Copy program ID">▢</button></span><span className="programs-status">{item.isDeleted ? "Inactive" : "Active"}{canManageActiveTab && <button type="button" role="switch" aria-checked={!item.isDeleted} aria-label={`${item.isDeleted ? "Activate" : "Deactivate"} ${item.name}`} onClick={() => item.isDeleted ? handleRestore(item._id) : handleSoftDelete(item._id)} className={`programs-switch ${item.isDeleted ? "off" : ""}`} />}</span></div>
                     </>
                       );
                     })()
@@ -2443,7 +2687,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               mode={editor.mode}
               setData={(d) => setEditor((prev) => ({ ...prev, data: d }))}
               lookups={editorLookups}
-              isSuperAdmin={(user?.adminType || "super_admin") === "super_admin"}
+              isSuperAdmin={isSuperAdmin}
             />
             {modalError && (
               <div className="admin-alert error modal-error" role="alert">

@@ -1,6 +1,13 @@
 const path = require("path");
 const mongoose = require("mongoose");
 const { Permission, Role, RolePermission, User } = require("../models");
+const {
+  PORTAL_KEYS,
+  PORTAL_PERMISSION_KEYS,
+  isValidPortal,
+  isPermissionAllowedInPortal,
+  inferLegacyPortalsForRole,
+} = require("../models/constants");
 
 const PERMISSIONS = [
   { resource: "attendance", action: "read", description: "View attendance records" },
@@ -47,37 +54,118 @@ const ADMIN_PERMISSIONS = [
   "tests:read",
 ];
 
-const ROLE_PERMISSION_KEYS = {
-  student: [
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-    "tests:attempt",
-    "timetable:read",
-    "notifications:read",
-    "notifications:update",
-  ],
-  faculty: [
-    "attendance:read",
-    "attendance:mark",
-    "attendance:update",
-    "attendance:notify",
-    "ica:read",
-    "ica:write",
-    "tests:read",
-    "tests:create",
-    "tests:publish",
-    "questions:read",
-    "questions:write",
-    "timetable:read",
-    "notifications:read",
-    "notifications:update",
-  ],
-  super_admin: PERMISSIONS.map((p) => `${p.resource}:${p.action}`),
-  org_admin: ADMIN_PERMISSIONS,
-  institute_admin: ADMIN_PERMISSIONS,
-  college_admin: ADMIN_PERMISSIONS,
+const ROLE_PORTAL_PERMISSION_KEYS = {
+  student: {
+    student: PORTAL_PERMISSION_KEYS.student,
+  },
+  faculty: {
+    faculty: PORTAL_PERMISSION_KEYS.faculty,
+  },
+  super_admin: {
+    student: PORTAL_PERMISSION_KEYS.student,
+    faculty: PORTAL_PERMISSION_KEYS.faculty,
+    admin: PORTAL_PERMISSION_KEYS.admin,
+  },
+  org_admin: {
+    admin: ADMIN_PERMISSIONS,
+  },
+  institute_admin: {
+    admin: ADMIN_PERMISSIONS,
+  },
+  college_admin: {
+    admin: ADMIN_PERMISSIONS,
+  },
 };
+
+async function dropLegacyRolePermissionIndex() {
+  const indexes = await RolePermission.collection.indexes().catch(() => []);
+  for (const idx of indexes) {
+    const keys = Object.keys(idx.key || {});
+    if (keys.length === 2 && idx.key.roleId === 1 && idx.key.permissionId === 1) {
+      await RolePermission.collection.dropIndex(idx.name);
+    }
+  }
+}
+
+async function migrateExistingRolePermissions() {
+  const [allDocs, allRoles, allPerms] = await Promise.all([
+    RolePermission.find({}).lean(),
+    Role.find({}).select("_id code isDeleted").lean(),
+    Permission.find({}).select("_id key isActive").lean(),
+  ]);
+
+  const rolesById = new Map(allRoles.map((r) => [String(r._id), r]));
+  const permsById = new Map(allPerms.map((p) => [String(p._id), p]));
+
+  const legacyKeysByRoleId = new Map();
+  for (const doc of allDocs) {
+    if (isValidPortal(doc.portal)) continue;
+    const perm = permsById.get(String(doc.permissionId));
+    if (!perm || perm.isActive === false) continue;
+    const rid = String(doc.roleId);
+    if (!legacyKeysByRoleId.has(rid)) legacyKeysByRoleId.set(rid, []);
+    legacyKeysByRoleId.get(rid).push(perm.key);
+  }
+
+  const migrateOps = [];
+  const deleteIds = [];
+  let migratedLegacyRolePermissions = 0;
+  let cleanedInvalidRolePermissions = 0;
+
+  for (const doc of allDocs) {
+    const role = rolesById.get(String(doc.roleId));
+    const perm = permsById.get(String(doc.permissionId));
+    const validEntities = Boolean(role && !role.isDeleted && perm && perm.isActive !== false);
+
+    if (isValidPortal(doc.portal)) {
+      if (!validEntities || !isPermissionAllowedInPortal(doc.portal, perm.key)) {
+        deleteIds.push(doc._id);
+        cleanedInvalidRolePermissions += 1;
+      }
+      continue;
+    }
+
+    deleteIds.push(doc._id);
+    if (!validEntities) {
+      cleanedInvalidRolePermissions += 1;
+      continue;
+    }
+
+    const roleKeys = legacyKeysByRoleId.get(String(role._id)) || [];
+    const targetPortals = inferLegacyPortalsForRole(role.code, perm.key, roleKeys);
+    if (targetPortals.length === 0) {
+      cleanedInvalidRolePermissions += 1;
+      continue;
+    }
+
+    for (const portal of targetPortals) {
+      migrateOps.push({
+        updateOne: {
+          filter: { roleId: doc.roleId, permissionId: doc.permissionId, portal },
+          update: {
+            $setOnInsert: {
+              roleId: doc.roleId,
+              permissionId: doc.permissionId,
+              portal,
+              grantedBy: doc.grantedBy || null,
+            },
+          },
+          upsert: true,
+        },
+      });
+      migratedLegacyRolePermissions += 1;
+    }
+  }
+
+  if (migrateOps.length > 0) {
+    await RolePermission.bulkWrite(migrateOps);
+  }
+  if (deleteIds.length > 0) {
+    await RolePermission.deleteMany({ _id: { $in: deleteIds } });
+  }
+
+  return { migratedLegacyRolePermissions, cleanedInvalidRolePermissions };
+}
 
 async function seedRbac() {
   const permissionMap = new Map();
@@ -114,20 +202,29 @@ async function seedRbac() {
     roleMap.set(spec.code, role._id);
   }
 
+  await dropLegacyRolePermissionIndex();
+  const { migratedLegacyRolePermissions, cleanedInvalidRolePermissions } =
+    await migrateExistingRolePermissions();
+  await RolePermission.syncIndexes();
+
   const rpOps = [];
-  for (const [roleCode, permKeys] of Object.entries(ROLE_PERMISSION_KEYS)) {
+  for (const [roleCode, portalMap] of Object.entries(ROLE_PORTAL_PERMISSION_KEYS)) {
     const roleId = roleMap.get(roleCode);
     if (!roleId) continue;
-    for (const key of permKeys) {
-      const permissionId = permissionMap.get(key);
-      if (!permissionId) continue;
-      rpOps.push({
-        updateOne: {
-          filter: { roleId, permissionId },
-          update: { $setOnInsert: { roleId, permissionId, grantedBy: null } },
-          upsert: true,
-        },
-      });
+    for (const portal of PORTAL_KEYS) {
+      const permKeys = portalMap[portal] || [];
+      for (const key of permKeys) {
+        if (!isPermissionAllowedInPortal(portal, key)) continue;
+        const permissionId = permissionMap.get(key);
+        if (!permissionId) continue;
+        rpOps.push({
+          updateOne: {
+            filter: { roleId, permissionId, portal },
+            update: { $setOnInsert: { roleId, permissionId, portal, grantedBy: null } },
+            upsert: true,
+          },
+        });
+      }
     }
   }
 
@@ -161,6 +258,8 @@ async function seedRbac() {
   return {
     permissions: permissionMap.size,
     roles: roleMap.size,
+    migratedLegacyRolePermissions,
+    cleanedInvalidRolePermissions,
     rolePermissions: rpOps.length,
     usersBackfilled: userOps.length,
   };

@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { PORTAL_KEYS } = require("./constants");
 
 const rolePermissionSchema = new mongoose.Schema(
   {
@@ -14,6 +15,12 @@ const rolePermissionSchema = new mongoose.Schema(
       required: true,
       index: true,
     },
+    portal: {
+      type: String,
+      enum: PORTAL_KEYS,
+      required: true,
+      index: true,
+    },
     grantedBy: {
       type: mongoose.Schema.Types.ObjectId,
       ref: "User",
@@ -26,6 +33,6 @@ const rolePermissionSchema = new mongoose.Schema(
   }
 );
 
-rolePermissionSchema.index({ roleId: 1, permissionId: 1 }, { unique: true });
+rolePermissionSchema.index({ roleId: 1, permissionId: 1, portal: 1 }, { unique: true });
 
 module.exports = mongoose.model("RolePermission", rolePermissionSchema);

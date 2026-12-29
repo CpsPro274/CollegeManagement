@@ -17,7 +17,7 @@ const {
   TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
-const { requirePermission, requireAnyPermission } = require("../middleware/rbac");
+const { requirePortal, requirePermission, requireAnyPermission } = require("../middleware/rbac");
 const { resolveAdminScope } = require("../middleware/adminScope");
 const { emitToUsers } = require("../utils/sseBus");
 const { logger } = require("../utils/logger");
@@ -134,7 +134,7 @@ const ICA_ALLOWED_FIELDS = [
   "status",
 ];
 
-router.use(requireAuth, resolveAdminScope);
+router.use(requireAuth, requirePortal("admin"), resolveAdminScope);
 
 function getScopeFilter(scope, key) {
   if (!scope || scope.isSuper) return {};
@@ -181,8 +181,24 @@ function getScopeFilter(scope, key) {
   }
 }
 
+function isUserInScope(scope, userDoc) {
+  if (!scope || scope.isSuper) return true;
+  if (!userDoc) return false;
+  const inSet = (arr, id) => Boolean(id && Array.isArray(arr) && arr.includes(String(id)));
+  if (inSet(scope.programmeIds, userDoc.programmeId)) return true;
+  if (inSet(scope.collegeIds, userDoc.collegeId)) return true;
+  if (scope.institutionIds?.length && inSet(scope.institutionIds, userDoc.institutionId)) return true;
+  if (scope.organizationId && scope.type === "org_admin" && userDoc.organizationId) {
+    return String(userDoc.organizationId) === String(scope.organizationId);
+  }
+  return false;
+}
+
 function assertWriteScope(scope, path, target = {}) {
   if (!scope || scope.isSuper) return;
+  if (scope.type === "scoped_user") {
+    throw httpError(403, "Admin write scope is not configured for your account");
+  }
   const inSet = (arr, id) => Boolean(id && Array.isArray(arr) && arr.includes(String(id)));
 
   if (path === "/organizations") {
@@ -415,8 +431,8 @@ function registerStandardCrud({
   readPermission = "hierarchy:read",
   writePermission = "hierarchy:manage",
 }) {
-  const readGuard = requireAnyPermission([readPermission, writePermission]);
-  const writeGuard = requirePermission(writePermission);
+  const readGuard = requireAnyPermission([readPermission, writePermission], "admin");
+  const writeGuard = requirePermission(writePermission, "admin");
 
   router.get(path, readGuard, async (req, res) => {
     try {
@@ -526,15 +542,21 @@ function registerStandardCrud({
 // GET /api/admin/overview
 router.get(
   "/overview",
-  requireAnyPermission([
-    "hierarchy:read",
-    "hierarchy:manage",
-    "users:read",
-    "users:manage",
-    "attendance:read",
-    "ica:read",
-    "rbac:manage",
-  ]),
+  requireAnyPermission(
+    [
+      "hierarchy:read",
+      "hierarchy:manage",
+      "users:read",
+      "users:manage",
+      "attendance:read",
+      "ica:read",
+      "tests:read",
+      "timetable:read",
+      "timetable:manage",
+      "rbac:manage",
+    ],
+    "admin"
+  ),
   async (req, res) => {
   try {
     const models = [
@@ -571,7 +593,7 @@ router.get(
 });
 
 // USERS (custom password hashing + strict allowlist + safe projection)
-router.get("/users", requireAnyPermission(["users:read", "users:manage"]), async (req, res) => {
+router.get("/users", requireAnyPermission(["users:read", "users:manage"], "admin"), async (req, res) => {
   try {
     const pagination = parsePagination(req.query, 500, 1000);
     if (pagination.error) {
@@ -613,7 +635,7 @@ router.get("/users", requireAnyPermission(["users:read", "users:manage"]), async
   }
 });
 
-router.post("/users", requirePermission("users:manage"), async (req, res) => {
+router.post("/users", requirePermission("users:manage", "admin"), async (req, res) => {
   try {
     const body = req.body || {};
     const { password } = body;
@@ -640,6 +662,9 @@ router.post("/users", requirePermission("users:manage"), async (req, res) => {
     }
 
     if (!req.adminScope.isSuper) {
+      if (req.adminScope.type === "scoped_user") {
+        return res.status(403).json({ message: "Admin write scope is not configured for your account" });
+      }
       if (payload.role === "admin") {
         return res.status(403).json({ message: "Only Super Admin can create admin users" });
       }
@@ -687,7 +712,7 @@ router.post("/users", requirePermission("users:manage"), async (req, res) => {
   }
 });
 
-router.patch("/users/:id", requirePermission("users:manage"), async (req, res) => {
+router.patch("/users/:id", requirePermission("users:manage", "admin"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid User id" });
@@ -722,8 +747,14 @@ router.patch("/users/:id", requirePermission("users:manage"), async (req, res) =
     }
 
     if (!req.adminScope.isSuper) {
+      if (req.adminScope.type === "scoped_user") {
+        return res.status(403).json({ message: "Admin write scope is not configured for your account" });
+      }
       if (doc.role === "admin" || payload.role === "admin") {
         return res.status(403).json({ message: "Only Super Admin can modify admin users" });
+      }
+      if (!isUserInScope(req.adminScope, doc)) {
+        return res.status(403).json({ message: "User is outside your scope" });
       }
       delete payload.adminType;
       delete payload.organizationId;
@@ -787,13 +818,26 @@ router.patch("/users/:id", requirePermission("users:manage"), async (req, res) =
   }
 });
 
-router.delete("/users/:id", requirePermission("users:manage"), async (req, res) => {
+router.delete("/users/:id", requirePermission("users:manage", "admin"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid User id" });
     }
     if (req.params.id.toLowerCase() === String(req.user.userId).toLowerCase()) {
       return res.status(400).json({ message: "Cannot soft-delete your own admin account" });
+    }
+    const existing = await User.findById(req.params.id).lean();
+    if (!existing) return res.status(404).json({ message: "User not found" });
+    if (!req.adminScope.isSuper) {
+      if (req.adminScope.type === "scoped_user") {
+        return res.status(403).json({ message: "Admin write scope is not configured for your account" });
+      }
+      if (existing.role === "admin") {
+        return res.status(403).json({ message: "Only Super Admin can modify admin users" });
+      }
+      if (!isUserInScope(req.adminScope, existing)) {
+        return res.status(403).json({ message: "User is outside your scope" });
+      }
     }
     const doc = await softDeleteById(User, req.params.id, { isActive: false }, USER_SAFE_PROJECTION);
     if (!doc) return res.status(404).json({ message: "User not found" });
@@ -804,10 +848,23 @@ router.delete("/users/:id", requirePermission("users:manage"), async (req, res) 
   }
 });
 
-router.post("/users/:id/restore", requirePermission("users:manage"), async (req, res) => {
+router.post("/users/:id/restore", requirePermission("users:manage", "admin"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid User id" });
+    }
+    const existing = await User.findById(req.params.id).lean();
+    if (!existing) return res.status(404).json({ message: "User not found" });
+    if (!req.adminScope.isSuper) {
+      if (req.adminScope.type === "scoped_user") {
+        return res.status(403).json({ message: "Admin write scope is not configured for your account" });
+      }
+      if (existing.role === "admin") {
+        return res.status(403).json({ message: "Only Super Admin can modify admin users" });
+      }
+      if (!isUserInScope(req.adminScope, existing)) {
+        return res.status(403).json({ message: "User is outside your scope" });
+      }
     }
     const doc = await restoreById(User, req.params.id, { isActive: true }, USER_SAFE_PROJECTION);
     if (!doc) return res.status(404).json({ message: "User not found" });
@@ -984,7 +1041,7 @@ async function loadScopedProgramme(req, id, { lean = false } = {}) {
 // GET /api/admin/programmes/:id/semester-cycle
 router.get(
   "/programmes/:id/semester-cycle",
-  requireAnyPermission(["hierarchy:read", "hierarchy:manage"]),
+  requireAnyPermission(["hierarchy:read", "hierarchy:manage"], "admin"),
   async (req, res) => {
   try {
     const programme = await loadScopedProgramme(req, req.params.id, { lean: true });
@@ -1026,7 +1083,7 @@ router.get(
 // PUT /api/admin/programmes/:id/semester-cycle
 router.put(
   "/programmes/:id/semester-cycle",
-  requirePermission("hierarchy:manage"),
+  requirePermission("hierarchy:manage", "admin"),
   async (req, res) => {
   try {
     const programme = await loadScopedProgramme(req, req.params.id);
@@ -1124,7 +1181,7 @@ router.put(
 // POST /api/admin/programmes/:id/advance-semester
 router.post(
   "/programmes/:id/advance-semester",
-  requirePermission("hierarchy:manage"),
+  requirePermission("hierarchy:manage", "admin"),
   async (req, res) => {
   try {
     const programme = await loadScopedProgramme(req, req.params.id);
@@ -1329,7 +1386,7 @@ registerStandardCrud({
   },
 });
 
-router.post("/allocations/:id/reassign", requirePermission("hierarchy:manage"), async (req, res) => {
+router.post("/allocations/:id/reassign", requirePermission("hierarchy:manage", "admin"), async (req, res) => {
   try {
     if (!isValidObjectId(req.params.id)) {
       return res.status(400).json({ message: "Invalid allocation id" });
@@ -1345,6 +1402,9 @@ router.post("/allocations/:id/reassign", requirePermission("hierarchy:manage"), 
       isDeleted: { $ne: true },
     });
     if (!alloc) return res.status(404).json({ message: "Allocation not found" });
+    if (!isProgrammeInScope(req.adminScope, String(alloc.programmeId))) {
+      return res.status(403).json({ message: "Allocation is outside your admin scope" });
+    }
 
     const teacher = await User.findOne({
       _id: teacherId,
@@ -1447,7 +1507,7 @@ registerStandardCrud({
   },
 });
 
-router.post("/academic-records/move-student", requirePermission("hierarchy:manage"), async (req, res) => {
+router.post("/academic-records/move-student", requirePermission("hierarchy:manage", "admin"), async (req, res) => {
   try {
     const { recordId, division, batch, semester, academicYear, programmeId, status } = req.body || {};
     if (!recordId) return res.status(400).json({ message: "recordId is required" });
@@ -1460,6 +1520,9 @@ router.post("/academic-records/move-student", requirePermission("hierarchy:manag
       isDeleted: { $ne: true },
     });
     if (!record) return res.status(404).json({ message: "Academic record not found" });
+    if (!isProgrammeInScope(req.adminScope, String(record.programmeId))) {
+      return res.status(403).json({ message: "Academic record is outside your admin scope" });
+    }
 
     const prev = {
       academicYear: record.academicYear,
@@ -1481,6 +1544,9 @@ router.post("/academic-records/move-student", requirePermission("hierarchy:manag
       }).lean();
       if (!targetProg) {
         return res.status(400).json({ message: "Target programme not found or deleted" });
+      }
+      if (!isProgrammeInScope(req.adminScope, String(targetProg._id))) {
+        return res.status(403).json({ message: "Target programme is outside your admin scope" });
       }
     }
 
@@ -1768,7 +1834,7 @@ registerStandardCrud({
 });
 
 // GET /api/admin/graph — Relationship graph: Organizations -> Institutions -> Colleges -> Programmes -> Subjects -> Teachers -> Batches/Students
-router.get("/graph", requireAnyPermission(["hierarchy:read", "hierarchy:manage"]), async (req, res) => {
+router.get("/graph", requireAnyPermission(["hierarchy:read", "hierarchy:manage"], "admin"), async (req, res) => {
   try {
     const activeFilter = { isDeleted: { $ne: true } };
 
@@ -1991,7 +2057,7 @@ router.get("/graph", requireAnyPermission(["hierarchy:read", "hierarchy:manage"]
   }
 });
 
-router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hierarchy:manage"]), async (req, res) => {
+router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hierarchy:manage"], "admin"), async (req, res) => {
   try {
     const tier = String(req.query.tier || "root").trim();
     const parentId = req.query.parentId ? String(req.query.parentId).trim() : "";
@@ -2126,6 +2192,9 @@ router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hiera
     }
 
     if (tier === "prog") {
+      if (!isProgrammeInScope(req.adminScope, parentId)) {
+        return res.status(403).json({ message: "Programme is outside your admin scope" });
+      }
       const query = { ...activeFilter, isActive: true, programmeId: parentId };
       if (academicYear) query.academicYear = academicYear;
       const [total, docs] = await Promise.all([
@@ -2170,6 +2239,9 @@ router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hiera
     if (tier === "subject") {
       const off = await SubjectOffering.findById(parentId).lean();
       if (!off) return res.json({ items: [], total: 0, limit, skip, hasMore: false, nextSkip: 0 });
+      if (!isProgrammeInScope(req.adminScope, String(off.programmeId))) {
+        return res.status(403).json({ message: "Subject offering is outside your admin scope" });
+      }
       const filter = {
         ...activeFilter,
         programmeId: off.programmeId,
@@ -2269,7 +2341,7 @@ function isProgrammeInScope(adminScope, programmeIdStr) {
 }
 
 // GET /api/admin/timetable
-router.get("/timetable", requireAnyPermission(["timetable:read", "timetable:manage"]), async (req, res) => {
+router.get("/timetable", requireAnyPermission(["timetable:read", "timetable:manage"], "admin"), async (req, res) => {
   try {
     const scopeFilter = getScopeFilter(req.adminScope, "programmes");
     const filter = { isDeleted: { $ne: true } };
@@ -2323,7 +2395,7 @@ router.get("/timetable", requireAnyPermission(["timetable:read", "timetable:mana
 });
 
 // POST /api/admin/timetable/bulk
-router.post("/timetable/bulk", requirePermission("timetable:manage"), async (req, res) => {
+router.post("/timetable/bulk", requirePermission("timetable:manage", "admin"), async (req, res) => {
   try {
     const { rows, mode = "replace" } = req.body || {};
     if (!Array.isArray(rows) || rows.length === 0) {
@@ -2621,7 +2693,7 @@ router.post("/timetable/bulk", requirePermission("timetable:manage"), async (req
 });
 
 // DELETE /api/admin/timetable/:id
-router.delete("/timetable/:id", requirePermission("timetable:manage"), async (req, res) => {
+router.delete("/timetable/:id", requirePermission("timetable:manage", "admin"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid timetable slot id" });

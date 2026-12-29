@@ -35,3 +35,21 @@ _Avoid_: Test session, student response
 **Attendance Reconciliation**:
 The post-test rule where a **Quiz Attempt**'s marks count only if the student is marked Present in the corresponding class attendance; otherwise, the student's effective result is **AB** (Absent).
 _Avoid_: Attendance check, late filter
+
+## Access & Portals
+
+**Portal**:
+One of the three role-oriented workspaces in SVKM Academic Portal (**Student Portal**, **Faculty Portal**, **Admin Portal**).
+_Avoid_: Dashboard, module, console
+
+**Role**:
+A named access profile assigned to a user that aggregates **Permissions** across one or more **Portals**.
+_Avoid_: User type, access group, account type
+
+**Permission**:
+An atomic `<resource>:<action>` capability granted to a **Role** within a specific **Portal**.
+_Avoid_: Privilege, access right, entitlement
+
+**Portal Access**:
+A user's eligibility to open and navigate a **Portal**, determined by holding at least one **Permission** in that **Portal**.
+_Avoid_: Portal membership, portal login, role access

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { canInPortal } from "../utils/rbac";
 import "./IcaPage.css";
 
 const EXAM_TYPES = ["Test1", "Test1_Retest", "Test2", "Assignment1", "Lab", "Quiz"];
@@ -8,6 +9,8 @@ function IcaPage({ user, token, onGoAttendance }) {
   const isFaculty = role === "faculty";
   const isStudent = role === "student";
   const isAdmin = role === "admin";
+  const canReadIca = canInPortal(user, "ica:read", role);
+  const canWriteIca = isFaculty && canInPortal(user, "ica:write", role);
 
   const [allocations, setAllocations] = useState([]);
   const [allocLoadedToken, setAllocLoadedToken] = useState(null);
@@ -39,7 +42,7 @@ function IcaPage({ user, token, onGoAttendance }) {
 
   // Faculty: load allocations
   useEffect(() => {
-    if (!isFaculty) return undefined;
+    if (!isFaculty || !canReadIca) return undefined;
     let active = true;
     fetch("/api/faculty/allocations", { headers: authHeaders })
       .then(async (r) => {
@@ -68,9 +71,9 @@ function IcaPage({ user, token, onGoAttendance }) {
     return () => {
       active = false;
     };
-  }, [isFaculty, token, authHeaders]);
+  }, [isFaculty, canReadIca, token, authHeaders]);
 
-  const facultyKey = isFaculty && selectedAllocId
+  const facultyKey = isFaculty && canReadIca && selectedAllocId
     ? `${token}:${selectedAllocId}:${selectedExam}`
     : null;
 
@@ -107,7 +110,7 @@ function IcaPage({ user, token, onGoAttendance }) {
 
   // Student: load own ICA marks
   useEffect(() => {
-    if (!isStudent) return undefined;
+    if (!isStudent || !canReadIca) return undefined;
     let active = true;
     fetch("/api/student/ica", { headers: authHeaders })
       .then(async (r) => {
@@ -130,11 +133,11 @@ function IcaPage({ user, token, onGoAttendance }) {
     return () => {
       active = false;
     };
-  }, [isStudent, token, authHeaders]);
+  }, [isStudent, canReadIca, token, authHeaders]);
 
   // Admin: load read-only ICA overview
   useEffect(() => {
-    if (!isAdmin) return undefined;
+    if (!isAdmin || !canReadIca) return undefined;
     let active = true;
     fetch("/api/admin/ica?limit=200", { headers: authHeaders })
       .then(async (r) => {
@@ -157,13 +160,13 @@ function IcaPage({ user, token, onGoAttendance }) {
     return () => {
       active = false;
     };
-  }, [isAdmin, token, authHeaders]);
+  }, [isAdmin, canReadIca, token, authHeaders]);
 
-  const loadingAllocations = isFaculty && allocLoadedToken !== token;
+  const loadingAllocations = isFaculty && canReadIca && allocLoadedToken !== token;
   const loadingFacultySheet =
-    isFaculty && Boolean(facultyKey) && facultyLoadedKey !== facultyKey;
-  const loadingStudent = isStudent && studentLoadedToken !== token;
-  const loadingAdmin = isAdmin && adminLoadedToken !== token;
+    isFaculty && canReadIca && Boolean(facultyKey) && facultyLoadedKey !== facultyKey;
+  const loadingStudent = isStudent && canReadIca && studentLoadedToken !== token;
+  const loadingAdmin = isAdmin && canReadIca && adminLoadedToken !== token;
 
   const filteredAdminRows = useMemo(() => {
     const q = adminSearch.trim().toLowerCase();
@@ -187,6 +190,7 @@ function IcaPage({ user, token, onGoAttendance }) {
   }, [adminRows, adminSearch]);
 
   async function handleSaveMarks() {
+    if (!canWriteIca) return;
     setErr("");
     setMsg("");
 
@@ -263,6 +267,12 @@ function IcaPage({ user, token, onGoAttendance }) {
         )}
 
         {isFaculty ? (
+          !canReadIca ? (
+            <section className="ica-panel">
+              <h2>ICA Marks</h2>
+              <p className="ica-sub">You do not have permission to view ICA records.</p>
+            </section>
+          ) : (
           <section className="ica-panel">
             <div className="ica-toolbar">
               <div className="ica-toolbar-controls">
@@ -312,26 +322,34 @@ function IcaPage({ user, token, onGoAttendance }) {
                     </option>
                   ))}
                 </select>
-                <label className="ica-max-label" htmlFor="icaMaxMarks">
-                  Max Marks:
-                  <input
-                    id="icaMaxMarks"
-                    type="number"
-                    min={1}
-                    className="ica-max-input"
-                    value={maxMarks}
-                    onChange={(e) => setMaxMarks(e.target.value)}
-                  />
-                </label>
+                {canWriteIca ? (
+                  <label className="ica-max-label" htmlFor="icaMaxMarks">
+                    Max Marks:
+                    <input
+                      id="icaMaxMarks"
+                      type="number"
+                      min={1}
+                      className="ica-max-input"
+                      value={maxMarks}
+                      onChange={(e) => setMaxMarks(e.target.value)}
+                    />
+                  </label>
+                ) : (
+                  <span className="ica-max-label">
+                    Max Marks: <strong>{maxMarks}</strong>
+                  </span>
+                )}
               </div>
-              <button
-                type="button"
-                className="app-action-btn"
-                disabled={saving || loadingFacultySheet || facultyRows.length === 0}
-                onClick={handleSaveMarks}
-              >
-                {saving ? "Saving..." : "Save Marks"}
-              </button>
+              {canWriteIca && (
+                <button
+                  type="button"
+                  className="app-action-btn"
+                  disabled={saving || loadingFacultySheet || facultyRows.length === 0}
+                  onClick={handleSaveMarks}
+                >
+                  {saving ? "Saving..." : "Save Marks"}
+                </button>
+              )}
             </div>
 
             {loadingAllocations || loadingFacultySheet ? (
@@ -353,49 +371,69 @@ function IcaPage({ user, token, onGoAttendance }) {
                         <td className="mono">{r.sapId}</td>
                         <td>{r.name}</td>
                         <td>
-                          <select
-                            className="ica-cell-select"
-                            aria-label={`Status for ${r.name || r.sapId}`}
-                            value={r.status}
-                            onChange={(e) => {
-                              const st = e.target.value;
-                              setFacultyRows((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx
-                                    ? {
-                                        ...row,
-                                        status: st,
-                                        marksAwarded:
-                                          st === "ABSENT" ? "" : row.marksAwarded,
-                                      }
-                                    : row
-                                )
-                              );
-                            }}
-                          >
-                            <option value="PRESENT">PRESENT</option>
-                            <option value="ABSENT">ABSENT</option>
-                          </select>
+                          {canWriteIca ? (
+                            <select
+                              className="ica-cell-select"
+                              aria-label={`Status for ${r.name || r.sapId}`}
+                              value={r.status}
+                              onChange={(e) => {
+                                const st = e.target.value;
+                                setFacultyRows((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx
+                                      ? {
+                                          ...row,
+                                          status: st,
+                                          marksAwarded:
+                                            st === "ABSENT" ? "" : row.marksAwarded,
+                                        }
+                                      : row
+                                  )
+                                );
+                              }}
+                            >
+                              <option value="PRESENT">PRESENT</option>
+                              <option value="ABSENT">ABSENT</option>
+                            </select>
+                          ) : (
+                            <span
+                              className={`ica-pill ${
+                                r.status === "ABSENT" ? "pill-absent" : "pill-present"
+                              }`}
+                            >
+                              {r.status}
+                            </span>
+                          )}
                         </td>
                         <td>
-                          <input
-                            type="number"
-                            className="ica-marks-input"
-                            aria-label={`Marks for ${r.name || r.sapId}`}
-                            step="0.5"
-                            min={0}
-                            max={maxMarks}
-                            disabled={r.status === "ABSENT"}
-                            value={r.status === "ABSENT" ? "" : r.marksAwarded}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setFacultyRows((prev) =>
-                                prev.map((row, i) =>
-                                  i === idx ? { ...row, marksAwarded: val } : row
-                                )
-                              );
-                            }}
-                          />
+                          {canWriteIca ? (
+                            <input
+                              type="number"
+                              className="ica-marks-input"
+                              aria-label={`Marks for ${r.name || r.sapId}`}
+                              step="0.5"
+                              min={0}
+                              max={maxMarks}
+                              disabled={r.status === "ABSENT"}
+                              value={r.status === "ABSENT" ? "" : r.marksAwarded}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setFacultyRows((prev) =>
+                                  prev.map((row, i) =>
+                                    i === idx ? { ...row, marksAwarded: val } : row
+                                  )
+                                );
+                              }}
+                            />
+                          ) : r.status === "ABSENT" ? (
+                            "AB"
+                          ) : (
+                            r.marksAwarded !== "" &&
+                            r.marksAwarded !== null &&
+                            r.marksAwarded !== undefined
+                              ? r.marksAwarded
+                              : "—"
+                          )}
                         </td>
                       </tr>
                     ))}
@@ -411,7 +449,23 @@ function IcaPage({ user, token, onGoAttendance }) {
               </div>
             )}
           </section>
+          )
         ) : isStudent ? (
+          !canReadIca ? (
+            <section className="ica-panel">
+              <h2>My ICA Marks</h2>
+              <p className="ica-sub">You do not have permission to view ICA marks.</p>
+              {onGoAttendance && (
+                <button
+                  type="button"
+                  className="ica-back-btn"
+                  onClick={onGoAttendance}
+                >
+                  ← Back to Dashboard
+                </button>
+              )}
+            </section>
+          ) : (
           <section className="ica-panel">
             <div className="ica-heading-row">
               <h2>My ICA Marks</h2>
@@ -475,7 +529,23 @@ function IcaPage({ user, token, onGoAttendance }) {
               </div>
             )}
           </section>
+          )
         ) : isAdmin ? (
+          !canReadIca ? (
+            <section className="ica-panel">
+              <h2>ICA Records Overview</h2>
+              <p className="ica-sub">You do not have permission to view ICA records.</p>
+              {onGoAttendance && (
+                <button
+                  type="button"
+                  className="app-action-btn"
+                  onClick={onGoAttendance}
+                >
+                  Manage in Admin Console
+                </button>
+              )}
+            </section>
+          ) : (
           <section className="ica-panel">
             <div className="ica-toolbar">
               <div>
@@ -570,6 +640,7 @@ function IcaPage({ user, token, onGoAttendance }) {
               </div>
             )}
           </section>
+          )
         ) : (
           <section className="ica-panel">
             <h2>ICA Marks</h2>

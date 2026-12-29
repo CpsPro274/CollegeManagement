@@ -189,11 +189,22 @@ test.describe("End-to-End Functional Verification", () => {
       expect(createdRole).toBeTruthy();
       createdRoleId = createdRole._id;
 
-      // Check first permission checkbox & click Save Permissions
-      const firstPermCheck = page.locator(".rbac-perm-checkbox input[type='checkbox']").first();
+      // Check first permission checkbox in Student Portal section & click Save Permissions
+      const studentSection = page.locator('.rbac-portal-section[aria-label="Student Portal"]');
+      await expect(studentSection).toBeVisible();
+      const firstPermLabel = studentSection.locator(".rbac-perm-checkbox").first();
+      const firstPermCheck = firstPermLabel.locator("input[type='checkbox']");
+      const permKey = (await firstPermLabel.locator(".rbac-perm-key").innerText()).trim();
       await firstPermCheck.check();
-      await page.getByRole("button", { name: /save permissions/i }).click();
+      await page.getByRole("button", { name: /^save permissions$/i }).click();
       await expect(page.locator(".admin-alert.success")).toBeVisible();
+
+      // Verify portal-scoped permission persisted via API
+      const updatedRolesRes = await request.get(`${API_BASE}/api/rbac/roles`, { headers: admHeaders });
+      expect(updatedRolesRes.status()).toBe(200);
+      const updatedRolesBody = await updatedRolesRes.json();
+      const updatedRole = (updatedRolesBody.roles || []).find((r) => r._id === createdRoleId);
+      expect(updatedRole?.portalPermissions?.student || []).toContain(permKey);
     } finally {
       if (createdRoleId) {
         await request.delete(`${API_BASE}/api/rbac/roles/${createdRoleId}`, {

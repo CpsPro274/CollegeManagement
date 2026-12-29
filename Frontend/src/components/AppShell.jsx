@@ -2,7 +2,11 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
 import SvkmLogo from "./SvkmLogo";
 import { subscribeToEvents } from "../utils/sse";
-import { canAny } from "../utils/rbac";
+import {
+  PORTAL_LABELS,
+  canAnyInPortal,
+  getUserPortals,
+} from "../utils/rbac";
 import { getUserLevelMeta } from "../utils/userLevel";
 import "./AppShell.css";
 
@@ -24,6 +28,173 @@ const NOTIF_META = {
   TEST_CANCELLED: { label: "Cancelled", tone: "rose" },
 };
 
+const NAV_ICONS = {
+  dashboard: (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1" />
+      <rect x="14" y="3" width="7" height="7" rx="1" />
+      <rect x="3" y="14" width="7" height="7" rx="1" />
+      <rect x="14" y="14" width="7" height="7" rx="1" />
+    </>
+  ),
+  attendance: (
+    <>
+      <path d="M9 11l3 3L22 4" />
+      <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+    </>
+  ),
+  ica: (
+    <>
+      <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z" />
+      <polyline points="14 2 14 8 20 8" />
+      <line x1="8" y1="13" x2="16" y2="13" />
+      <line x1="8" y1="17" x2="13" y2="17" />
+    </>
+  ),
+  calendar: (
+    <>
+      <rect x="3" y="4" width="18" height="18" rx="2" />
+      <line x1="16" y1="2" x2="16" y2="6" />
+      <line x1="8" y1="2" x2="8" y2="6" />
+      <line x1="3" y1="10" x2="21" y2="10" />
+    </>
+  ),
+  graph: (
+    <>
+      <circle cx="6" cy="18" r="3" />
+      <circle cx="18" cy="6" r="3" />
+      <circle cx="18" cy="18" r="3" />
+      <path d="M8.6 16.4 15.4 7.6" />
+      <path d="M9 18h6" />
+    </>
+  ),
+  hierarchy: (
+    <>
+      <rect x="9" y="3" width="6" height="4" rx="1" />
+      <rect x="3" y="17" width="6" height="4" rx="1" />
+      <rect x="15" y="17" width="6" height="4" rx="1" />
+      <path d="M12 7v5" />
+      <path d="M6 17v-5h12v5" />
+    </>
+  ),
+  programmes: (
+    <>
+      <path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20" />
+      <path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z" />
+    </>
+  ),
+};
+
+const PORTAL_NAV_CONFIG = {
+  student: [
+    {
+      key: "dashboard",
+      label: "Dashboard",
+      path: "/",
+      perms: ["attendance:read", "ica:read", "tests:read", "timetable:read"],
+      isActive: (p) => p === "/",
+    },
+    {
+      key: "attendance",
+      label: "Attendance",
+      path: "/attendance",
+      perms: ["attendance:read"],
+      isActive: (p) => p === "/attendance",
+    },
+    {
+      key: "ica",
+      label: "ICA",
+      path: "/ica",
+      perms: ["ica:read", "ica:write"],
+      isActive: (p) => p === "/ica",
+    },
+    {
+      key: "calendar",
+      label: "Calendar",
+      path: "/calendar",
+      perms: ["timetable:read", "tests:read", "tests:create", "tests:attempt"],
+      isActive: (p) => p === "/calendar",
+    },
+  ],
+  faculty: [
+    {
+      key: "dashboard",
+      label: "Dashboard",
+      path: "/",
+      perms: ["attendance:read", "attendance:mark", "ica:read", "tests:read", "timetable:read"],
+      isActive: (p) => p === "/",
+    },
+    {
+      key: "attendance",
+      label: "Attendance",
+      path: "/attendance",
+      perms: ["attendance:read", "attendance:mark", "attendance:update"],
+      isActive: (p) => p === "/attendance",
+    },
+    {
+      key: "ica",
+      label: "ICA",
+      path: "/ica",
+      perms: ["ica:read", "ica:write"],
+      isActive: (p) => p === "/ica",
+    },
+    {
+      key: "calendar",
+      label: "Calendar",
+      path: "/calendar",
+      perms: ["timetable:read", "tests:read", "tests:create", "tests:attempt"],
+      isActive: (p) => p === "/calendar",
+    },
+  ],
+  admin: [
+    {
+      key: "attendance",
+      label: "Attendance",
+      path: "/admin",
+      perms: [
+        "users:read",
+        "users:manage",
+        "attendance:read",
+        "rbac:manage",
+        "hierarchy:read",
+        "hierarchy:manage",
+        "ica:read",
+        "timetable:manage",
+      ],
+      isActive: (p) => p === "/admin" || p === "/",
+    },
+    {
+      key: "ica",
+      label: "ICA",
+      path: "/ica",
+      perms: ["ica:read", "ica:write"],
+      isActive: (p) => p === "/ica",
+    },
+    {
+      key: "graph",
+      label: "Graph",
+      path: "/admin/graph",
+      perms: ["hierarchy:read", "hierarchy:manage"],
+      isActive: (p) => p === "/admin/graph",
+    },
+    {
+      key: "hierarchy",
+      label: "Hierarchy",
+      path: "/admin/hierarchy",
+      perms: ["hierarchy:read", "hierarchy:manage"],
+      isActive: (p) => p === "/admin/hierarchy",
+    },
+    {
+      key: "programmes",
+      label: "Programmes",
+      path: "/admin/program",
+      perms: ["hierarchy:read", "hierarchy:manage", "timetable:manage"],
+      hideForSuperAdmin: true,
+      isActive: (p) => p === "/admin/program" || p === "/admin/programs",
+    },
+  ],
+};
+
 function AppShell({
   children,
   theme,
@@ -35,28 +206,28 @@ function AppShell({
   user,
   userRole,
   token,
+  activePortal,
+  availablePortals,
+  onSelectPortal,
 }) {
   const userObj = user || { role: userRole };
   const effectiveRole = user?.role || userRole;
   const isSuperAdmin =
     effectiveRole === "admin" && (user?.adminType || "super_admin") === "super_admin";
-  const canDashboard =
-    (userRole === "student" || userRole === "faculty") &&
-    canAny(userObj, ["attendance:read", "ica:read", "tests:read", "timetable:read"]);
-  const canAttendance =
-    userRole === "admin"
-      ? canAny(userObj, ["users:read", "users:manage", "attendance:read", "rbac:manage"])
-      : canAny(userObj, ["attendance:read", "attendance:mark", "attendance:update"]);
-  const canIca = canAny(userObj, ["ica:read", "ica:write"]);
-  const canCalendar =
-    (userRole === "faculty" || userRole === "student") &&
-    canAny(userObj, ["timetable:read", "tests:read", "tests:create", "tests:attempt"]);
-  const canHierarchy =
-    userRole === "admin" && canAny(userObj, ["hierarchy:read", "hierarchy:manage"]);
-  const canProgrammes =
-    userRole === "admin" &&
-    !isSuperAdmin &&
-    canAny(userObj, ["hierarchy:read", "hierarchy:manage", "timetable:manage"]);
+  const portals = Array.isArray(availablePortals)
+    ? availablePortals
+    : getUserPortals(userObj);
+  const effectivePortal =
+    activePortal ||
+    portals[0] ||
+    (effectiveRole === "admin" ? "admin" : effectiveRole || null);
+
+  const sidebarItems = (PORTAL_NAV_CONFIG[effectivePortal] || []).filter(
+    (item) =>
+      (!item.hideForSuperAdmin || !isSuperAdmin) &&
+      canAnyInPortal(userObj, item.perms, effectivePortal)
+  );
+
   const levelMeta = getUserLevelMeta(user || { role: effectiveRole });
   const levelTooltip = [
     user?.name,
@@ -66,30 +237,21 @@ function AppShell({
   ]
     .filter(Boolean)
     .join(" · ");
-  const isDashboard =
-    (userRole === "student" || userRole === "faculty") && currentPath === "/";
-  const isAttendance =
-    currentPath === "/attendance" ||
-    (userRole === "admin" && currentPath === "/admin");
-  const isIca = currentPath === "/ica";
-  const isCalendar = currentPath === "/calendar";
-  const isGraph = currentPath === "/admin/graph";
-  const isHierarchy = currentPath === "/admin/hierarchy";
   const isProfile = currentPath === "/profile";
-  const isProgrammes = currentPath === "/admin/program" || currentPath === "/admin/programs";
 
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const notifWrapRef = useRef(null);
 
   const canUseNotifications =
-    (userRole === "student" || userRole === "faculty") &&
-    canAny(userObj, ["notifications:read"]);
+    (effectivePortal === "student" || effectivePortal === "faculty") &&
+    canAnyInPortal(userObj, ["notifications:read"], effectivePortal);
   const notifApiBase =
-    userRole === "faculty"
+    canUseNotifications && effectivePortal === "faculty"
       ? "/api/faculty/notifications"
-      : userRole === "student"
+      : canUseNotifications && effectivePortal === "student"
         ? "/api/student/notifications"
         : null;
 
@@ -150,6 +312,36 @@ function AppShell({
     return () => document.removeEventListener("mousedown", onDocClick);
   }, [notifOpen]);
 
+  useEffect(() => {
+    if (!sidebarOpen && !notifOpen) return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === "Escape") {
+        setSidebarOpen(false);
+        setNotifOpen(false);
+      }
+    };
+    document.addEventListener("keydown", onKeyDown);
+    return () => document.removeEventListener("keydown", onKeyDown);
+  }, [sidebarOpen, notifOpen]);
+
+  function handleNavigate(path) {
+    setSidebarOpen(false);
+    setNotifOpen(false);
+    onNavigate(path);
+  }
+
+  function handlePortalClick(portal) {
+    setSidebarOpen(false);
+    setNotifOpen(false);
+    if (portal !== effectivePortal) {
+      setNotifications([]);
+      setUnreadCount(0);
+    }
+    if (typeof onSelectPortal === "function") {
+      onSelectPortal(portal);
+    }
+  }
+
   async function markOneRead(n) {
     if (!n.isRead && token && notifApiBase) {
       setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
@@ -159,8 +351,7 @@ function AppShell({
         headers: { Authorization: `Bearer ${token}` },
       }).catch(() => {});
     }
-    setNotifOpen(false);
-    onNavigate("/calendar");
+    handleNavigate("/calendar");
   }
 
   async function markAllRead() {
@@ -179,89 +370,55 @@ function AppShell({
         <div className="app-topbar-left">
           <button
             type="button"
+            className="sidebar-toggle-btn"
+            aria-label={sidebarOpen ? "Close navigation menu" : "Open navigation menu"}
+            aria-expanded={sidebarOpen}
+            aria-controls="app-sidebar"
+            onClick={() => setSidebarOpen((open) => !open)}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              {sidebarOpen ? (
+                <>
+                  <line x1="18" y1="6" x2="6" y2="18" />
+                  <line x1="6" y1="6" x2="18" y2="18" />
+                </>
+              ) : (
+                <>
+                  <line x1="3" y1="6" x2="21" y2="6" />
+                  <line x1="3" y1="12" x2="21" y2="12" />
+                  <line x1="3" y1="18" x2="21" y2="18" />
+                </>
+              )}
+            </svg>
+          </button>
+
+          <button
+            type="button"
             className="app-brand-btn"
-            onClick={() => onNavigate(homePath)}
+            onClick={() => handleNavigate(homePath)}
             title="Go to Dashboard"
           >
             <SvkmLogo size={30} showText subtitle="Academic Portal" />
           </button>
 
-          <nav className="topbar-nav" aria-label="Main navigation">
-            {canDashboard && (
-              <button
-                type="button"
-                className={`topbar-nav-btn ${isDashboard ? "active" : ""}`}
-                aria-current={isDashboard ? "page" : undefined}
-                onClick={() => onNavigate("/")}
-              >
-                Dashboard
-              </button>
-            )}
-            {canAttendance && (
-              <button
-                type="button"
-                className={`topbar-nav-btn ${isAttendance ? "active" : ""}`}
-                aria-current={isAttendance ? "page" : undefined}
-                onClick={() => onNavigate(userRole === "admin" ? homePath : "/attendance")}
-              >
-                Attendance
-              </button>
-            )}
-            {canIca && (
-              <button
-                type="button"
-                className={`topbar-nav-btn ${isIca ? "active" : ""}`}
-                aria-current={isIca ? "page" : undefined}
-                onClick={() => onNavigate("/ica")}
-              >
-                ICA
-              </button>
-            )}
-            {canCalendar && (
-              <button
-                type="button"
-                className={`topbar-nav-btn ${isCalendar ? "active" : ""}`}
-                aria-current={isCalendar ? "page" : undefined}
-                onClick={() => onNavigate("/calendar")}
-              >
-                Calendar
-              </button>
-            )}
-            {userRole === "admin" && (
-              <>
-                {canHierarchy && (
+          {portals.length > 0 && (
+            <nav className="topbar-nav" aria-label="Portal switcher">
+              {portals.map((portal) => {
+                const isActive = portal === effectivePortal;
+                return (
                   <button
+                    key={portal}
                     type="button"
-                    className={`topbar-nav-btn ${isGraph ? "active" : ""}`}
-                    aria-current={isGraph ? "page" : undefined}
-                    onClick={() => onNavigate("/admin/graph")}
+                    className={`topbar-nav-btn portal-switch-btn ${isActive ? "active" : ""}`}
+                    aria-pressed={isActive}
+                    onClick={() => handlePortalClick(portal)}
                   >
-                    Graph
+                    {PORTAL_LABELS[portal] || portal}
                   </button>
-                )}
-                {canHierarchy && (
-                  <button
-                    type="button"
-                    className={`topbar-nav-btn ${isHierarchy ? "active" : ""}`}
-                    aria-current={isHierarchy ? "page" : undefined}
-                    onClick={() => onNavigate("/admin/hierarchy")}
-                  >
-                    Hierarchy
-                  </button>
-                )}
-                {canProgrammes && (
-                  <button
-                    type="button"
-                    className={`topbar-nav-btn ${isProgrammes ? "active" : ""}`}
-                    aria-current={isProgrammes ? "page" : undefined}
-                    onClick={() => onNavigate("/admin/program")}
-                  >
-                    Programmes
-                  </button>
-                )}
-              </>
-            )}
-          </nav>
+                );
+              })}
+            </nav>
+          )}
         </div>
 
         <div className="app-topbar-actions">
@@ -342,7 +499,7 @@ function AppShell({
           <button
             type="button"
             className={`topbar-user-chip ${isProfile ? "active" : ""}`}
-            onClick={() => onNavigate("/profile")}
+            onClick={() => handleNavigate("/profile")}
             title={levelTooltip || levelMeta.label}
             aria-label={`Account level: ${levelMeta.label}${user?.name ? `, ${user.name}` : ""}. Open profile`}
             data-user-level={levelMeta.key}
@@ -354,7 +511,7 @@ function AppShell({
             type="button"
             className={`topbar-nav-btn ${isProfile ? "active" : ""}`}
             aria-current={isProfile ? "page" : undefined}
-            onClick={() => onNavigate("/profile")}
+            onClick={() => handleNavigate("/profile")}
           >
             Profile
           </button>
@@ -364,7 +521,78 @@ function AppShell({
           </button>
         </div>
       </header>
-      <main className="app-main">{children}</main>
+
+      <div className="app-body">
+        {sidebarOpen && (
+          <div
+            className="app-sidebar-backdrop"
+            aria-hidden="true"
+            onClick={() => setSidebarOpen(false)}
+          />
+        )}
+        <aside
+          id="app-sidebar"
+          className={`app-sidebar ${sidebarOpen ? "open" : ""}`}
+          aria-label="Sidebar navigation"
+        >
+          <div className="sidebar-drawer-head">
+            <SvkmLogo
+              size={24}
+              showText
+              subtitle={PORTAL_LABELS[effectivePortal] || "Academic Portal"}
+            />
+            <button
+              type="button"
+              className="sidebar-close-btn"
+              aria-label="Close navigation menu"
+              onClick={() => setSidebarOpen(false)}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <line x1="18" y1="6" x2="6" y2="18" />
+                <line x1="6" y1="6" x2="18" y2="18" />
+              </svg>
+            </button>
+          </div>
+
+          {effectivePortal && (
+            <div className="sidebar-section-label">
+              {PORTAL_LABELS[effectivePortal] || effectivePortal}
+            </div>
+          )}
+
+          <nav className="sidebar-nav" aria-label="Main navigation">
+            {sidebarItems.map((item) => {
+              const active = item.isActive(currentPath);
+              return (
+                <button
+                  key={item.key}
+                  type="button"
+                  className={`sidebar-nav-btn ${active ? "active" : ""}`}
+                  aria-current={active ? "page" : undefined}
+                  onClick={() => handleNavigate(item.path)}
+                >
+                  <svg
+                    className="sidebar-nav-icon"
+                    width="16"
+                    height="16"
+                    viewBox="0 0 24 24"
+                    fill="none"
+                    stroke="currentColor"
+                    strokeWidth="1.9"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                    aria-hidden="true"
+                  >
+                    {NAV_ICONS[item.key]}
+                  </svg>
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </nav>
+        </aside>
+        <main className="app-main">{children}</main>
+      </div>
     </div>
   );
 }

@@ -12,7 +12,12 @@ const {
   TimetableSlot,
 } = require("../models");
 const { requireAuth } = require("../middleware/auth");
-const { requirePermission, requireAnyPermission } = require("../middleware/rbac");
+const {
+  requirePortal,
+  requirePermission,
+  requireAnyPermission,
+  hasPermission,
+} = require("../middleware/rbac");
 const { logger } = require("../utils/logger");
 const {
   getCohortStudentIds,
@@ -36,20 +41,7 @@ const PROG_HIERARCHY_POPULATE = {
   },
 };
 
-function requireStudent(req, res, next) {
-  if (!req.user || req.user.role !== "student") {
-    logger.warn("Student access denied", {
-      requestId: req.requestId,
-      userId: req.user?.userId,
-      role: req.user?.role,
-      path: req.originalUrl,
-    });
-    return res.status(403).json({ message: "Student access required" });
-  }
-  return next();
-}
-
-router.use(requireAuth, requireStudent);
+router.use(requireAuth, requirePortal("student"));
 
 function handleError(res, err, fallbackMsg) {
   if (err?.name === "ValidationError" || err?.name === "CastError") {
@@ -379,23 +371,39 @@ async function fetchStudentNotifications(userId, { unreadOnly = false, limit = 3
 // GET /api/student/dashboard
 router.get(
   "/dashboard",
-  requireAnyPermission([
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-    "timetable:read",
-    "notifications:read",
-  ]),
+  requireAnyPermission(
+    [
+      "attendance:read",
+      "ica:read",
+      "tests:read",
+      "timetable:read",
+      "notifications:read",
+    ],
+    "student"
+  ),
   async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
+    const studentPerms = req.user.portalPermissions?.student;
+    const canReadAttendance = hasPermission(studentPerms, "attendance:read");
+    const canReadIca = hasPermission(studentPerms, "ica:read");
+    const canReadTests = hasPermission(studentPerms, "tests:read");
+    const canReadTimetable = hasPermission(studentPerms, "timetable:read");
+    const canReadNotifications = hasPermission(studentPerms, "notifications:read");
+
     const [ctx, recentIcaRows, notifSummary] = await Promise.all([
-      resolveActiveStudentContext(studentObjectId),
-      fetchStudentIcaRecords(studentObjectId, {
-        sort: { updatedAt: -1, createdAt: -1 },
-        limit: 6,
-      }),
-      fetchStudentNotifications(req.user.userId, { unreadOnly: true, limit: 5 }),
+      canReadAttendance || canReadTests || canReadTimetable
+        ? resolveActiveStudentContext(studentObjectId)
+        : Promise.resolve(null),
+      canReadIca
+        ? fetchStudentIcaRecords(studentObjectId, {
+            sort: { updatedAt: -1, createdAt: -1 },
+            limit: 6,
+          })
+        : Promise.resolve([]),
+      canReadNotifications
+        ? fetchStudentNotifications(req.user.userId, { unreadOnly: true, limit: 5 })
+        : Promise.resolve({ unreadCount: 0, notifications: [] }),
     ]);
 
     const recentIca = recentIcaRows.map(
@@ -479,7 +487,7 @@ router.get(
     const todayDayOfWeek = new Date().getDay();
 
     const [attendanceRows, todaySlots, upcomingTestRows, recentAttendanceSessions] = await Promise.all([
-      activeSubjectIds.length > 0
+      canReadAttendance && activeSubjectIds.length > 0
         ? AttendanceSession.aggregate([
             {
               $match: {
@@ -507,16 +515,18 @@ router.get(
             },
           ])
         : Promise.resolve([]),
-      fetchTimetableSlots({
-        programmeId: programme._id,
-        academicYear: academicRecord.academicYear,
-        semester: academicRecord.semester,
-        division: academicRecord.division,
-        batch: academicRecord.batch,
-        subjectIds: currentSemSubjectIds,
-        dayOfWeek: todayDayOfWeek,
-      }),
-      req.user.permissions?.has("tests:read")
+      canReadTimetable
+        ? fetchTimetableSlots({
+            programmeId: programme._id,
+            academicYear: academicRecord.academicYear,
+            semester: academicRecord.semester,
+            division: academicRecord.division,
+            batch: academicRecord.batch,
+            subjectIds: currentSemSubjectIds,
+            dayOfWeek: todayDayOfWeek,
+          })
+        : Promise.resolve([]),
+      canReadTests
         ? fetchStudentScheduledTests(req.user.userId, {
             records: [academicRecord],
             enrollments: activeEnrollments,
@@ -524,7 +534,7 @@ router.get(
             limit: 5,
           })
         : Promise.resolve([]),
-      activeSubjectIds.length > 0
+      canReadAttendance && activeSubjectIds.length > 0
         ? AttendanceSession.find({
             "records.studentId": studentObjectId,
             programmeId: programme._id,
@@ -641,38 +651,40 @@ router.get(
     let overallPresent = 0;
     let overallTotal = 0;
 
-    const subjects = activeEnrollments
-      .map((e) => {
-        const sid = e.subjectId._id.toString();
-        const breakdown = statsBySubject.get(sid) || {
-          theory: { presentHours: 0, totalHours: 0, percentage: null },
-          lab: { presentHours: 0, totalHours: 0, percentage: null },
-        };
-        const presentHours =
-          breakdown.theory.presentHours + breakdown.lab.presentHours;
-        const totalHours =
-          breakdown.theory.totalHours + breakdown.lab.totalHours;
+    const subjects = canReadAttendance
+      ? activeEnrollments
+          .map((e) => {
+            const sid = e.subjectId._id.toString();
+            const breakdown = statsBySubject.get(sid) || {
+              theory: { presentHours: 0, totalHours: 0, percentage: null },
+              lab: { presentHours: 0, totalHours: 0, percentage: null },
+            };
+            const presentHours =
+              breakdown.theory.presentHours + breakdown.lab.presentHours;
+            const totalHours =
+              breakdown.theory.totalHours + breakdown.lab.totalHours;
 
-        overallPresent += presentHours;
-        overallTotal += totalHours;
+            overallPresent += presentHours;
+            overallTotal += totalHours;
 
-        return {
-          enrollmentId: e._id,
-          subjectId: e.subjectId._id,
-          subjectCode: e.subjectId.subjectCode,
-          syllabusYear: e.subjectId.syllabusYear,
-          name: e.subjectId.name,
-          credits: e.subjectId.credits,
-          isElective: e.subjectId.isElective,
-          enrollmentType: e.enrollmentType,
-          presentHours,
-          totalHours,
-          percentage: calcPct(presentHours, totalHours),
-          theory: breakdown.theory,
-          lab: breakdown.lab,
-        };
-      })
-      .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode));
+            return {
+              enrollmentId: e._id,
+              subjectId: e.subjectId._id,
+              subjectCode: e.subjectId.subjectCode,
+              syllabusYear: e.subjectId.syllabusYear,
+              name: e.subjectId.name,
+              credits: e.subjectId.credits,
+              isElective: e.subjectId.isElective,
+              enrollmentType: e.enrollmentType,
+              presentHours,
+              totalHours,
+              percentage: calcPct(presentHours, totalHours),
+              theory: breakdown.theory,
+              lab: breakdown.lab,
+            };
+          })
+          .sort((a, b) => a.subjectCode.localeCompare(b.subjectCode))
+      : [];
 
     return res.json({
       programme,
@@ -701,7 +713,7 @@ router.get(
 });
 
 // GET /api/student/attendance-details?subjectId=...
-router.get("/attendance-details", requirePermission("attendance:read"), async (req, res) => {
+router.get("/attendance-details", requirePermission("attendance:read", "student"), async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
     const { subjectId } = req.query;
@@ -766,7 +778,7 @@ router.get("/attendance-details", requirePermission("attendance:read"), async (r
 });
 
 // GET /api/student/ica
-router.get("/ica", requirePermission("ica:read"), async (req, res) => {
+router.get("/ica", requirePermission("ica:read", "student"), async (req, res) => {
   try {
     const studentObjectId = new mongoose.Types.ObjectId(req.user.userId);
     const records = await fetchStudentIcaRecords(studentObjectId);
@@ -777,7 +789,7 @@ router.get("/ica", requirePermission("ica:read"), async (req, res) => {
 });
 
 // GET /api/student/scheduled-tests
-router.get("/scheduled-tests", requirePermission("tests:read"), async (req, res) => {
+router.get("/scheduled-tests", requirePermission("tests:read", "student"), async (req, res) => {
   try {
     const tests = await fetchStudentScheduledTests(req.user.userId);
     return res.json({ tests });
@@ -820,7 +832,7 @@ function gradeQuizAnswers(quizQuestions, submittedAnswers) {
 }
 
 // POST /api/student/scheduled-tests/:id/start
-router.post("/scheduled-tests/:id/start", requirePermission("tests:attempt"), async (req, res) => {
+router.post("/scheduled-tests/:id/start", requirePermission("tests:attempt", "student"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -917,7 +929,7 @@ router.post("/scheduled-tests/:id/start", requirePermission("tests:attempt"), as
 });
 
 // POST /api/student/scheduled-tests/:id/submit
-router.post("/scheduled-tests/:id/submit", requirePermission("tests:attempt"), async (req, res) => {
+router.post("/scheduled-tests/:id/submit", requirePermission("tests:attempt", "student"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -986,7 +998,7 @@ router.post("/scheduled-tests/:id/submit", requirePermission("tests:attempt"), a
 });
 
 // GET /api/student/scheduled-tests/:id/result
-router.get("/scheduled-tests/:id/result", requirePermission("tests:read"), async (req, res) => {
+router.get("/scheduled-tests/:id/result", requirePermission("tests:read", "student"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid scheduled test id" });
@@ -1003,6 +1015,13 @@ router.get("/scheduled-tests/:id/result", requirePermission("tests:read"), async
       scheduledTestId: test._id,
       studentId: req.user.userId,
     }).lean();
+
+    if (!attempt) {
+      const cohortIds = await getCohortStudentIds(test);
+      if (!cohortIds.includes(req.user.userId)) {
+        return res.status(403).json({ message: "You are not enrolled in this quiz's cohort" });
+      }
+    }
 
     const now = new Date();
     if (now < new Date(test.endTime)) {
@@ -1051,7 +1070,7 @@ router.get("/scheduled-tests/:id/result", requirePermission("tests:read"), async
 });
 
 // GET /api/student/timetable
-router.get("/timetable", requirePermission("timetable:read"), async (req, res) => {
+router.get("/timetable", requirePermission("timetable:read", "student"), async (req, res) => {
   try {
     const rec = await StudentAcademicRecord.findOne({
       studentId: req.user.userId,
@@ -1092,7 +1111,7 @@ router.get("/timetable", requirePermission("timetable:read"), async (req, res) =
 });
 
 // GET /api/student/notifications
-router.get("/notifications", requirePermission("notifications:read"), async (req, res) => {
+router.get("/notifications", requirePermission("notifications:read", "student"), async (req, res) => {
   try {
     const result = await fetchStudentNotifications(req.user.userId, { limit: 30 });
     return res.json(result);
@@ -1102,7 +1121,7 @@ router.get("/notifications", requirePermission("notifications:read"), async (req
 });
 
 // PATCH /api/student/notifications/read-all
-router.patch("/notifications/read-all", requirePermission("notifications:update"), async (req, res) => {
+router.patch("/notifications/read-all", requirePermission("notifications:update", "student"), async (req, res) => {
   try {
     await Notification.updateMany(
       { recipientId: req.user.userId, isRead: false },
@@ -1115,7 +1134,7 @@ router.patch("/notifications/read-all", requirePermission("notifications:update"
 });
 
 // PATCH /api/student/notifications/:id/read
-router.patch("/notifications/:id/read", requirePermission("notifications:update"), async (req, res) => {
+router.patch("/notifications/:id/read", requirePermission("notifications:update", "student"), async (req, res) => {
   try {
     if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
       return res.status(400).json({ message: "Invalid notification id" });

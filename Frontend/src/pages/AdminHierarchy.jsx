@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import TimetableUploadModal from "../components/TimetableUploadModal";
+import { canAnyInPortal, canInPortal } from "../utils/rbac";
 import "./AdminHierarchy.css";
 
 function TierIcon({ tier }) {
@@ -118,6 +119,26 @@ function formatRelativeTime(iso) {
 }
 
 function AdminHierarchy({ user, token, onNavigate }) {
+  const canManageHierarchy = canInPortal(user, "hierarchy:manage", "admin");
+  const canManageUsers = canInPortal(user, "users:manage", "admin");
+  const canManageTimetable = canInPortal(user, "timetable:manage", "admin");
+  const canViewProgrammes = canAnyInPortal(
+    user,
+    ["hierarchy:read", "hierarchy:manage", "timetable:manage"],
+    "admin"
+  );
+  const scopeType =
+    user?.role === "admin"
+      ? user?.adminType || "super_admin"
+      : user?.organizationId
+        ? "org_admin"
+        : user?.institutionId
+          ? "institute_admin"
+          : user?.collegeId || user?.programmeId
+            ? "college_admin"
+            : null;
+  const isSuperAdmin = user?.role === "admin" && scopeType === "super_admin";
+
   const [showTimetableModal, setShowTimetableModal] = useState(false);
   const [organizations, setOrganizations] = useState([]);
   const [academicYears, setAcademicYears] = useState([]);
@@ -390,11 +411,12 @@ function AdminHierarchy({ user, token, onNavigate }) {
   }
 
   function canModifyTier(tierKey) {
-    const adminType = user?.adminType || "super_admin";
-    if (adminType === "super_admin") return true;
-    if (adminType === "org_admin") return tierKey !== "org";
-    if (adminType === "institute_admin") return tierKey !== "org" && tierKey !== "inst";
-    if (adminType === "college_admin") {
+    if (!canManageHierarchy) return false;
+    if (tierKey === "teacher" && !canManageUsers) return false;
+    if (scopeType === "super_admin") return true;
+    if (scopeType === "org_admin") return tierKey !== "org";
+    if (scopeType === "institute_admin") return tierKey !== "org" && tierKey !== "inst";
+    if (scopeType === "college_admin") {
       return tierKey !== "org" && tierKey !== "inst" && tierKey !== "college";
     }
     return false;
@@ -402,7 +424,7 @@ function AdminHierarchy({ user, token, onNavigate }) {
 
   async function saveDrawerEdit(e) {
     e.preventDefault();
-    if (!selectedNode) return;
+    if (!selectedNode || !canModifyTier(selectedNode.tierKey)) return;
     const { tierKey, item } = selectedNode;
     const url = getDrawerEndpoint(tierKey, item);
     if (!url) return;
@@ -474,7 +496,7 @@ function AdminHierarchy({ user, token, onNavigate }) {
   }
 
   async function softDeleteSelected() {
-    if (!selectedNode) return;
+    if (!selectedNode || !canModifyTier(selectedNode.tierKey)) return;
     const { tierKey, item } = selectedNode;
     const url = getDrawerEndpoint(tierKey, item);
     if (!url) return;
@@ -687,6 +709,7 @@ function AdminHierarchy({ user, token, onNavigate }) {
   }
 
   async function toggleOfferingActive(off) {
+    if (!canModifyTier("subject")) return;
     const nextActive = !off.isActive;
     const progKey = `prog:${off.programmeId}`;
     setChildrenByKey((prev) => ({
@@ -778,13 +801,15 @@ function AdminHierarchy({ user, token, onNavigate }) {
           </div>
         </div>
         <div className="hg-header-actions">
-          <button type="button" className="hg-btn secondary" onClick={() => setShowTimetableModal(true)}>
-            Timetable CSV
-          </button>
+          {canManageTimetable && (
+            <button type="button" className="hg-btn secondary" onClick={() => setShowTimetableModal(true)}>
+              Timetable CSV
+            </button>
+          )}
           <button type="button" className="hg-btn secondary" onClick={() => onNavigate?.("/admin/graph")}>
             Relationship Graph
           </button>
-          {(user?.adminType || "super_admin") !== "super_admin" && (
+          {!isSuperAdmin && canViewProgrammes && (
             <button type="button" className="hg-btn secondary" onClick={() => onNavigate?.("/admin/program")}>
               Programmes
             </button>
@@ -1083,14 +1108,16 @@ function AdminHierarchy({ user, token, onNavigate }) {
                                                                               >
                                                                                 <EyeIcon />
                                                                               </button>
-                                                                              <button
-                                                                                type="button"
-                                                                                role="switch"
-                                                                                aria-checked={Boolean(off.isActive)}
-                                                                                aria-label={`Toggle ${off.subjectCode} active`}
-                                                                                className="hg-switch"
-                                                                                onClick={() => toggleOfferingActive(off)}
-                                                                              />
+                                                                              {canModifyTier("subject") && (
+                                                                                <button
+                                                                                  type="button"
+                                                                                  role="switch"
+                                                                                  aria-checked={Boolean(off.isActive)}
+                                                                                  aria-label={`Toggle ${off.subjectCode} active`}
+                                                                                  className="hg-switch"
+                                                                                  onClick={() => toggleOfferingActive(off)}
+                                                                                />
+                                                                              )}
                                                                             </div>
                                                                           </div>
 
@@ -1290,7 +1317,7 @@ function AdminHierarchy({ user, token, onNavigate }) {
               </div>
 
               <div className="hg-drawer-body">
-                {isEditing ? (
+                {isEditing && canModifyTier(meta.tierKey) ? (
                   <form className="hg-drawer-form" onSubmit={saveDrawerEdit}>
                     {(meta.tierKey === "org" ||
                       meta.tierKey === "inst" ||
@@ -1486,7 +1513,7 @@ function AdminHierarchy({ user, token, onNavigate }) {
           </div>
         );
       })()}
-      {showTimetableModal && (
+      {canManageTimetable && showTimetableModal && (
         <TimetableUploadModal token={token} onClose={() => setShowTimetableModal(false)} />
       )}
     </div>

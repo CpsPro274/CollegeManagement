@@ -12,7 +12,7 @@ import QuestionBankModal from "../components/QuestionBankModal";
 import QuizPlayerModal from "../components/QuizPlayerModal";
 import QuizResultsModal from "../components/QuizResultsModal";
 import { subscribeToEvents } from "../utils/sse";
-import { can, canAny } from "../utils/rbac";
+import { canInPortal, canAnyInPortal } from "../utils/rbac";
 import "./CalendarPage.css";
 
 const EXAM_TYPES = ["Online", "Offline"];
@@ -68,7 +68,9 @@ const CALENDAR_VIEWS = [
 ];
 
 function CalendarPage({ user, token, onOpenAttendance }) {
-  const isFaculty = user?.role === "faculty";
+  const role = user?.role;
+  const isFaculty = role === "faculty";
+  const isStudent = role === "student";
   const calendarRef = useRef(null);
   const [activeView, setActiveView] = useState("dayGridMonth");
   const [calendarTitle, setCalendarTitle] = useState("");
@@ -97,8 +99,16 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   const [formError, setFormError] = useState("");
   const [form, setForm] = useState(createInitialForm);
 
-  const canReadTests = canAny(user, ["tests:read", "tests:create"]);
-  const canReadTimetable = can(user, "timetable:read");
+  const canReadTests = canAnyInPortal(user, ["tests:read", "tests:create"], role);
+  const canReadTimetable = canInPortal(user, "timetable:read", role);
+  const canCreateTests = isFaculty && canInPortal(user, "tests:create", role);
+  const canPublishTests = isFaculty && canInPortal(user, "tests:publish", role);
+  const canAccessQuestionBank =
+    isFaculty && canAnyInPortal(user, ["questions:read", "questions:write"], role);
+  const canMarkAttendance = isFaculty && canInPortal(user, "attendance:mark", role);
+  const canViewTestResults = canInPortal(user, "tests:read", role);
+  const canAttemptTests = isStudent && canInPortal(user, "tests:attempt", role);
+  const canFetchAllocations = isFaculty && (canCreateTests || canAccessQuestionBank);
 
   const fetchCalendarData = useCallback(async () => {
     const endpoint = isFaculty ? "/api/faculty/scheduled-tests" : "/api/student/scheduled-tests";
@@ -121,7 +131,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
             .catch(() => ({ slots: [] }))
         : Promise.resolve({ slots: [] }),
     ];
-    if (isFaculty) {
+    if (canFetchAllocations) {
       reqs.push(
         fetch("/api/faculty/allocations", { headers: { Authorization: `Bearer ${token}` } }).then(
           async (r) => {
@@ -153,7 +163,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
       slots: ttData?.slots || [],
       flatAllocations,
     };
-  }, [canReadTests, canReadTimetable, isFaculty, token]);
+  }, [canFetchAllocations, canReadTests, canReadTimetable, isFaculty, token]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -350,7 +360,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   }, [filteredTests]);
 
   function openCreateModal(startObj = null, endObj = null, preset = null) {
-    if (!isFaculty) return;
+    if (!canCreateTests) return;
     const now = new Date();
     const targetDate = startObj ? toDateInput(startObj) : toDateInput(now);
     const hasSpecificTime =
@@ -383,6 +393,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   }
 
   function openEditModal(test) {
+    if (!canCreateTests) return;
     const s = new Date(test.startTime);
     const e = new Date(test.endTime);
     const computedMins = Math.max(1, Math.round((e.getTime() - s.getTime()) / 60000));
@@ -406,7 +417,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   }
 
   async function handleEventDropOrResize(info) {
-    if (!isFaculty) {
+    if (!canCreateTests) {
       info.revert();
       return;
     }
@@ -442,6 +453,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
 
   async function handleSubmit(e) {
     e.preventDefault();
+    if (!canCreateTests) return;
     setFormError("");
     const startIso = new Date(`${form.date}T${form.startTime}:00`);
     const durMins = Number(form.durationMinutes);
@@ -527,6 +539,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   }
 
   async function handlePublishQuiz(test) {
+    if (!canPublishTests) return;
     setPublishing(true);
     setFormError("");
     try {
@@ -549,6 +562,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   }
 
   async function handleStartQuiz(test) {
+    if (!canAttemptTests) return;
     setStartingQuiz(true);
     setFormError("");
     try {
@@ -568,6 +582,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
   }
 
   async function handleCancelTest(test) {
+    if (!canCreateTests) return;
     if (!window.confirm(`Cancel "${test.title}" for ${test.subjectCode}? Students will be notified.`)) {
       return;
     }
@@ -749,29 +764,33 @@ function CalendarPage({ user, token, onOpenAttendance }) {
           <div>
             <h1>Academic Calendar</h1>
             <p>
-              {isFaculty
+              {canCreateTests
                 ? "Click any date or time slot to schedule a test, or drag events to reschedule."
                 : "View your weekly class timetable, lab batches, and upcoming assessments."}
             </p>
           </div>
-          {isFaculty && (
+          {(canAccessQuestionBank || canCreateTests) && (
             <div className="cal-head-cta">
-              <button
-                type="button"
-                className="cal-btn outline"
-                onClick={() => setShowQuestionBank(true)}
-                disabled={facultySubjects.length === 0}
-              >
-                Question Bank
-              </button>
-              <button
-                type="button"
-                className="cal-btn primary"
-                onClick={() => openCreateModal()}
-                disabled={cohortOptions.length === 0}
-              >
-                + Schedule Test
-              </button>
+              {canAccessQuestionBank && (
+                <button
+                  type="button"
+                  className="cal-btn outline"
+                  onClick={() => setShowQuestionBank(true)}
+                  disabled={facultySubjects.length === 0}
+                >
+                  Question Bank
+                </button>
+              )}
+              {canCreateTests && (
+                <button
+                  type="button"
+                  className="cal-btn primary"
+                  onClick={() => openCreateModal()}
+                  disabled={cohortOptions.length === 0}
+                >
+                  + Schedule Test
+                </button>
+              )}
             </div>
           )}
         </div>
@@ -921,10 +940,10 @@ function CalendarPage({ user, token, onOpenAttendance }) {
             slotMinTime="07:00:00"
             slotMaxTime="21:00:00"
             allDaySlot={false}
-            selectable={isFaculty}
-            selectMirror={isFaculty}
-            editable={isFaculty}
-            eventDurationEditable={isFaculty}
+            selectable={canCreateTests}
+            selectMirror={canCreateTests}
+            editable={canCreateTests}
+            eventDurationEditable={canCreateTests}
             events={calendarEvents}
             eventContent={renderEventContent}
             eventDidMount={(arg) => {
@@ -945,10 +964,10 @@ function CalendarPage({ user, token, onOpenAttendance }) {
               });
             }}
             dateClick={(arg) => {
-              if (isFaculty) openCreateModal(arg.date);
+              if (canCreateTests) openCreateModal(arg.date);
             }}
             select={(arg) => {
-              if (isFaculty) openCreateModal(arg.start, arg.end);
+              if (canCreateTests) openCreateModal(arg.start, arg.end);
             }}
             eventClick={(arg) => {
               const slot = arg.event.extendedProps?.timetableSlot;
@@ -1097,7 +1116,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
               <button type="button" className="cal-btn" onClick={() => setSelectedClass(null)}>
                 Close
               </button>
-              {isFaculty && onOpenAttendance && (
+              {canMarkAttendance && onOpenAttendance && (
                 <button
                   type="button"
                   className="cal-btn primary"
@@ -1219,63 +1238,77 @@ function CalendarPage({ user, token, onOpenAttendance }) {
             )}
             {formError && <div className="cal-alert error">{formError}</div>}
             {isFaculty ? (
-              <div className="cal-modal-actions">
-                <button
-                  type="button"
-                  className="cal-btn danger"
-                  disabled={saving || publishing}
-                  onClick={() => handleCancelTest(selectedTest)}
-                >
-                  Cancel Test
-                </button>
-                <button
-                  type="button"
-                  className="cal-btn"
-                  onClick={() => openEditModal(selectedTest)}
-                >
-                  Reschedule / Edit
-                </button>
-                {selectedTest.isOnlineQuiz && (
-                  <>
-                    <button
-                      type="button"
-                      className="cal-btn"
-                      onClick={() => {
-                        const t = selectedTest;
-                        setSelectedTest(null);
-                        setResultsTest(t);
-                      }}
-                    >
-                      Results &amp; Attendance
-                    </button>
-                    {selectedTest.quizStatus !== "published" && (
+              (canCreateTests ||
+                (selectedTest.isOnlineQuiz &&
+                  (canViewTestResults ||
+                    (canPublishTests && selectedTest.quizStatus !== "published")))) && (
+                <div className="cal-modal-actions">
+                  {canCreateTests && (
+                    <>
+                      <button
+                        type="button"
+                        className="cal-btn danger"
+                        disabled={saving || publishing}
+                        onClick={() => handleCancelTest(selectedTest)}
+                      >
+                        Cancel Test
+                      </button>
+                      <button
+                        type="button"
+                        className="cal-btn"
+                        onClick={() => openEditModal(selectedTest)}
+                      >
+                        Reschedule / Edit
+                      </button>
+                    </>
+                  )}
+                  {selectedTest.isOnlineQuiz && (
+                    <>
+                      {canViewTestResults && (
+                        <button
+                          type="button"
+                          className="cal-btn"
+                          onClick={() => {
+                            const t = selectedTest;
+                            setSelectedTest(null);
+                            setResultsTest(t);
+                          }}
+                        >
+                          Results &amp; Attendance
+                        </button>
+                      )}
+                      {canPublishTests && selectedTest.quizStatus !== "published" && (
+                        <button
+                          type="button"
+                          className="cal-btn primary"
+                          disabled={publishing}
+                          onClick={() => handlePublishQuiz(selectedTest)}
+                        >
+                          {publishing ? "Publishing..." : "Publish Quiz"}
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              )
+            ) : (
+              selectedTest.isOnlineQuiz &&
+              (() => {
+                const studentQuizAction =
+                  nowMs >= new Date(selectedTest.endTime).getTime() ? (
+                    canViewTestResults ? (
                       <button
                         type="button"
                         className="cal-btn primary"
-                        disabled={publishing}
-                        onClick={() => handlePublishQuiz(selectedTest)}
+                        onClick={() => {
+                          const t = selectedTest;
+                          setSelectedTest(null);
+                          setResultsTest(t);
+                        }}
                       >
-                        {publishing ? "Publishing..." : "Publish Quiz"}
+                        View Result &amp; Review
                       </button>
-                    )}
-                  </>
-                )}
-              </div>
-            ) : (
-              selectedTest.isOnlineQuiz && (
-                <div className="cal-modal-actions">
-                  {nowMs >= new Date(selectedTest.endTime).getTime() ? (
-                    <button
-                      type="button"
-                      className="cal-btn primary"
-                      onClick={() => {
-                        const t = selectedTest;
-                        setSelectedTest(null);
-                        setResultsTest(t);
-                      }}
-                    >
-                      View Result &amp; Review
-                    </button>
+                    ) : null
                   ) : selectedTest.attemptSummary &&
                     selectedTest.attemptSummary.status !== "in_progress" ? (
                     <span className="quiz-badge success">
@@ -1285,34 +1318,38 @@ function CalendarPage({ user, token, onOpenAttendance }) {
                     </span>
                   ) : selectedTest.quizStatus === "published" &&
                     nowMs >= new Date(selectedTest.startTime).getTime() ? (
-                    <button
-                      type="button"
-                      className="cal-btn primary"
-                      disabled={startingQuiz}
-                      onClick={() => handleStartQuiz(selectedTest)}
-                    >
-                      {startingQuiz
-                        ? "Starting..."
-                        : selectedTest.attemptSummary?.status === "in_progress"
-                          ? "Resume Quiz"
-                          : "Start Quiz (Fullscreen)"}
-                    </button>
+                    canAttemptTests ? (
+                      <button
+                        type="button"
+                        className="cal-btn primary"
+                        disabled={startingQuiz}
+                        onClick={() => handleStartQuiz(selectedTest)}
+                      >
+                        {startingQuiz
+                          ? "Starting..."
+                          : selectedTest.attemptSummary?.status === "in_progress"
+                            ? "Resume Quiz"
+                            : "Start Quiz (Fullscreen)"}
+                      </button>
+                    ) : null
                   ) : (
                     <span className="quiz-badge warn">
                       {selectedTest.quizStatus === "published"
                         ? "Opens at scheduled start time"
                         : "Waiting for teacher to publish"}
                     </span>
-                  )}
-                </div>
-              )
+                  );
+                return studentQuizAction ? (
+                  <div className="cal-modal-actions">{studentQuizAction}</div>
+                ) : null;
+              })()
             )}
           </div>
         </div>
       )}
 
       {/* Create / Edit Test Modal */}
-      {isFaculty && modalMode && (
+      {canCreateTests && modalMode && (
         <div className="cal-modal-backdrop" onClick={() => setModalMode(null)}>
           <form
             className="cal-modal cal-modal-schedule"
@@ -1495,26 +1532,30 @@ function CalendarPage({ user, token, onOpenAttendance }) {
         </div>
       )}
 
-      {isFaculty && showQuestionBank && (
+      {canAccessQuestionBank && showQuestionBank && (
         <QuestionBankModal
           token={token}
           subjects={facultySubjects}
           initialSubjectId={facultySubjects[0]?.subjectId}
           onClose={() => setShowQuestionBank(false)}
-          onScheduleQuiz={(subjectId) => {
-            const matchingCohort = cohortOptions.find((c) => c.subjectId === subjectId);
-            setShowQuestionBank(false);
-            openCreateModal(null, null, {
-              cohortKey: matchingCohort?.key || cohortOptions[0]?.key || "",
-              title: "Quiz 1",
-              examType: "Quiz",
-              isOnlineQuiz: true,
-            });
-          }}
+          onScheduleQuiz={
+            canCreateTests
+              ? (subjectId) => {
+                  const matchingCohort = cohortOptions.find((c) => c.subjectId === subjectId);
+                  setShowQuestionBank(false);
+                  openCreateModal(null, null, {
+                    cohortKey: matchingCohort?.key || cohortOptions[0]?.key || "",
+                    title: "Quiz 1",
+                    examType: "Quiz",
+                    isOnlineQuiz: true,
+                  });
+                }
+              : undefined
+          }
         />
       )}
 
-      {resultsTest && (
+      {resultsTest && canViewTestResults && (
         <QuizResultsModal
           test={resultsTest}
           isFaculty={isFaculty}
@@ -1523,7 +1564,7 @@ function CalendarPage({ user, token, onOpenAttendance }) {
         />
       )}
 
-      {activeQuizAttempt && (
+      {activeQuizAttempt && canAttemptTests && (
         <QuizPlayerModal
           test={activeQuizAttempt.test}
           attemptData={activeQuizAttempt.attemptData}

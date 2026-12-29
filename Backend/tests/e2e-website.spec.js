@@ -46,8 +46,17 @@ test.describe("Student Portal E2E", () => {
     const tracker = trackRuntimeErrors(page);
     await authenticateSession(page, STUDENT_TOKEN);
 
-    // 1. Home Dashboard
+    // 1. Home Dashboard + Sidebar/Topbar shell
     await page.goto("/");
+    await expect(
+      page.locator(".topbar-nav .portal-switch-btn", { hasText: "Student Portal" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Attendance" })
+    ).toBeVisible();
+    await expect(
+      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Calendar" })
+    ).toBeVisible();
     await expect(page.getByText(/upcoming tests/i).first()).toBeVisible();
     await expect(page.getByText(/recent ica/i).first()).toBeVisible();
 
@@ -89,13 +98,22 @@ test.describe("Faculty Portal E2E", () => {
     const tracker = trackRuntimeErrors(page);
     await authenticateSession(page, FACULTY_TOKEN);
 
-    // 1. Faculty Home Dashboard
+    // 1. Faculty Home Dashboard + Sidebar/Topbar shell
     await page.goto("/");
     await expect(page.locator("main").first()).toBeVisible();
+    await expect(
+      page.locator(".topbar-nav .portal-switch-btn", { hasText: "Faculty Portal" })
+    ).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Attendance" })
+    ).toBeVisible();
+    await expect(
+      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Calendar" })
+    ).toBeVisible();
 
     // 2. Attendance Portal
     await page.goto("/attendance");
-    await expect(page.getByText(/faculty portal/i)).toBeVisible();
+    await expect(page.locator(".faculty-badge")).toContainText(/faculty portal/i);
     await expect(page.getByRole("tab", { name: /mark attendance/i })).toBeVisible();
     await expect(page.getByRole("tab", { name: /view lectures/i })).toBeVisible();
     await expect(page.getByRole("tab", { name: /student permissions/i })).toHaveCount(0);
@@ -148,13 +166,40 @@ test.describe("Admin Portal E2E", () => {
     const tracker = trackRuntimeErrors(page);
     await authenticateSession(page, ADMIN_TOKEN);
 
-    // 1. Main Admin Page: grid-only, Users card shows email/role/phone
+    // 1. Main Admin Page + Topbar portal switcher & Sidebar shell
     await page.goto("/admin");
+    const adminPortalBtn = page.locator(".topbar-nav .portal-switch-btn", {
+      hasText: "Admin Portal",
+    });
+    const facultyPortalBtn = page.locator(".topbar-nav .portal-switch-btn", {
+      hasText: "Faculty Portal",
+    });
+    await expect(adminPortalBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.locator(".topbar-nav .portal-switch-btn", { hasText: "Student Portal" })
+    ).toBeVisible();
+    await expect(facultyPortalBtn).toBeVisible();
+    await expect(
+      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Hierarchy" })
+    ).toBeVisible();
+    await expect(
+      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Graph" })
+    ).toBeVisible();
+
+    await facultyPortalBtn.click();
+    await expect(facultyPortalBtn).toHaveAttribute("aria-pressed", "true");
+    await expect(
+      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Calendar" })
+    ).toBeVisible();
+    await adminPortalBtn.click();
+    await expect(adminPortalBtn).toHaveAttribute("aria-pressed", "true");
+
     await expect(page.locator(".admin-overview-banner")).toBeVisible();
     await expect(page.locator(".admin-grid").first()).toBeVisible();
     await expect(page.locator(".view-toggle")).toHaveCount(0);
 
-    // Search for a seeded student
+    // Switch to Users tab and search for a seeded student
+    await page.locator(".admin-stat-chip", { hasText: "Users" }).first().click();
     const searchInput = page.locator(".admin-search").first();
     await searchInput.fill("60004220001");
     await expect(page.locator(".admin-grid-card").first()).toContainText(/email/i);
@@ -174,7 +219,16 @@ test.describe("Admin Portal E2E", () => {
         await expect(chip).toHaveAttribute("aria-pressed", "true");
       }
     }
-    await expect(page.getByRole("button", { name: /save permissions/i })).toBeVisible();
+    await expect(page.getByRole("button", { name: /^save permissions$/i })).toBeVisible();
+    for (const portalLabel of ["Student Portal", "Faculty Portal", "Admin Portal"]) {
+      const portalTab = page
+        .locator(".rbac-portal-tabs")
+        .getByRole("tab", { name: new RegExp(portalLabel, "i") });
+      await portalTab.click();
+      await expect(portalTab).toHaveAttribute("aria-selected", "true");
+      const section = page.locator(`.rbac-portal-section[aria-label="${portalLabel}"]`);
+      await expect(section).toBeVisible();
+    }
 
     // 3. Hierarchy tree + drawer tabs
     await page.goto("/admin/hierarchy");
@@ -192,7 +246,8 @@ test.describe("Admin Portal E2E", () => {
 
     // 4. Graph view
     await page.goto("/admin/graph");
-    await expect(page.locator("main, svg, canvas").first()).toBeVisible();
+    await expect(page.locator(".ag-page")).toBeVisible();
+    await expect(page.locator("main svg.ag-svg, main canvas").first()).toBeVisible();
 
     // 5. Profile
     await page.goto("/profile");

@@ -3,6 +3,7 @@ const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const { User, StudentAcademicRecord } = require("../models");
+const { PORTAL_KEYS } = require("../models/constants");
 const { requireAuth, JWT_SECRET } = require("../middleware/auth");
 const { resolvePermissionsForUser } = require("../utils/rbacCache");
 const mailer = require("../utils/mailer");
@@ -65,14 +66,36 @@ function safeHashEqual(a, b) {
   return crypto.timingSafeEqual(bufA, bufB);
 }
 
-function formatUser(user, permissions) {
+function serializePortalPermissions(portalPermissions) {
+  const out = {};
+  for (const portal of PORTAL_KEYS) {
+    const value = portalPermissions?.[portal];
+    out[portal] = value instanceof Set ? Array.from(value) : Array.isArray(value) ? [...value] : [];
+  }
+  return out;
+}
+
+function formatUser(user, rbac) {
+  const isLegacyIterable = rbac instanceof Set || Array.isArray(rbac);
+  const portalPermissions = isLegacyIterable
+    ? serializePortalPermissions(null)
+    : serializePortalPermissions(rbac?.portalPermissions);
+  const portals = isLegacyIterable
+    ? []
+    : Array.isArray(rbac?.portals)
+      ? [...rbac.portals]
+      : PORTAL_KEYS.filter((p) => portalPermissions[p].length > 0);
+  const permissions = isLegacyIterable
+    ? Array.from(rbac)
+    : Array.from(rbac?.permissions || []);
+
   return {
     id: user._id,
     sapId: user.sapId,
     email: user.email,
     role: user.role,
     adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
-    roleId: user.roleId ? String(user.roleId) : null,
+    roleId: user.roleId ? String(user.roleId) : rbac?.roleId || null,
     organizationId: user.organizationId || null,
     institutionId: user.institutionId || null,
     collegeId: user.collegeId || null,
@@ -82,7 +105,9 @@ function formatUser(user, permissions) {
     programmeId: user.programmeId,
     designation: user.designation,
     lastLoginAt: user.lastLoginAt,
-    permissions: Array.from(permissions || []),
+    portals,
+    portalPermissions,
+    permissions,
   };
 }
 
@@ -193,7 +218,7 @@ router.post("/login", async (req, res) => {
     user.lastLoginAt = new Date();
     await user.save();
 
-    const { permissions } = await resolvePermissionsForUser(user);
+    const authz = await resolvePermissionsForUser(user);
 
     const token = jwt.sign(
       {
@@ -212,7 +237,7 @@ router.post("/login", async (req, res) => {
       role: user.role,
       adminType: user.adminType || null,
     });
-    return res.json({ token, user: formatUser(user, permissions) });
+    return res.json({ token, user: formatUser(user, authz) });
   } catch (err) {
     logger.error("Login error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
@@ -440,7 +465,7 @@ router.get("/me", requireAuth, async (req, res) => {
       return res.status(401).json({ message: "User not found or inactive" });
     }
 
-    return res.json({ user: formatUser(user, req.user.permissions) });
+    return res.json({ user: formatUser(user, req.user) });
   } catch (err) {
     logger.error("Auth check error", { requestId: req.requestId, error: err });
     return res.status(500).json({ message: "Internal server error" });
@@ -472,7 +497,7 @@ router.get("/profile", requireAuth, async (req, res) => {
     }
 
     return res.json({
-      user: formatUser(user, req.user.permissions),
+      user: formatUser(user, req.user),
       academicRecord: academicRecord
         ? {
             academicYear: academicRecord.academicYear,
