@@ -259,7 +259,7 @@ function isValidObjectId(id) {
 }
 
 function deletedFilter(includeDeleted) {
-  return includeDeleted === "true" ? {} : { isDeleted: { $ne: true } };
+  return includeDeleted === "true" ? { isDeleted: true  } : { isDeleted: { $ne: true } };
 }
 
 function pickFields(source, allowedFields) {
@@ -488,11 +488,12 @@ function registerStandardCrud({
         ...deletedFilter(req.query.includeDeleted),
         ...getScopeFilter(req.adminScope, path),
       };
+      console.log(filter);
       const cursorFilter = cursor
         ? buildCursorFilter(effectiveSort, decodeCursor(cursor, effectiveSort, Model))
         : null;
       const queryFilter = cursorFilter ? { $and: [filter, cursorFilter] } : filter;
-
+      console.log(queryFilter);
       let q = Model.find(queryFilter).sort(effectiveSort).limit(pageLimit + 1);
       for (const pop of populate) q = q.populate(pop);
       const [total, rawDocs] = await Promise.all([
@@ -978,7 +979,7 @@ registerStandardCrud({
     {
       path: "institutionId",
       select: "institutionCode name isDeleted organizationId",
-      populate: { path: "organizationId", select: "isDeleted" },
+      populate: { path: "organizationId", select: "organizationCode name isDeleted" },
     },
   ],
   sort: { collegeCode: 1 },
@@ -1539,11 +1540,11 @@ const PROG_HIERARCHY_POPULATE = {
   select: "programmeCode name isDeleted collegeId",
   populate: {
     path: "collegeId",
-    select: "isDeleted institutionId",
+    select: "collegeCode name isDeleted institutionId",
     populate: {
       path: "institutionId",
-      select: "isDeleted organizationId",
-      populate: { path: "organizationId", select: "isDeleted" },
+      select: "institutionCode name isDeleted organizationId",
+      populate: { path: "organizationId", select: "organizationCode name isDeleted" },
     },
   },
 };

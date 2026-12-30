@@ -103,6 +103,8 @@ function App() {
     () => window.location.pathname || "/"
   );
   const [attendancePrefill, setAttendancePrefill] = useState(null);
+  const [adminTab, setAdminTab] = useState(null);
+  const [adminOverview, setAdminOverview] = useState({ counts: null, rolesCount: null });
 
   const availablePortals = useMemo(() => getUserPortals(user), [user]);
   const activePortal = useMemo(
@@ -506,6 +508,9 @@ function App() {
         token={token}
         onNavigate={navigate}
         programmesOnly={isProgrammesPage}
+        externalTab={isProgrammesPage ? undefined : adminTab}
+        onTabChange={isProgrammesPage ? undefined : setAdminTab}
+        onOverviewSync={isProgrammesPage ? undefined : setAdminOverview}
       />
     ) : (
       renderAccessDenied()
@@ -592,6 +597,12 @@ function App() {
       activePortal={activePortal}
       availablePortals={availablePortals}
       onSelectPortal={handleSelectPortal}
+      adminTab={adminTab}
+      adminOverview={adminOverview}
+      onSelectAdminTab={(tab) => {
+        setAdminTab(tab);
+        if (effectivePath !== "/admin") navigate("/admin");
+      }}
     >
       <Suspense fallback={pageFallback}>{content}</Suspense>
     </AppShell>

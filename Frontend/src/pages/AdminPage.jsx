@@ -542,10 +542,17 @@ function buildPayload(tab, mode, data, user) {
   return {};
 }
 
-function resolveEntity(val, list) {
+function resolveEntity(val, list, fallbackObj = null) {
   if (!val) return null;
   const id = typeof val === "object" ? val._id : val;
-  return list.find((x) => x._id === id) || (typeof val === "object" ? val : null);
+  const found = list.find((x) => String(x._id) === String(id)) || null;
+  const fb = fallbackObj && String(fallbackObj._id) === String(id) ? fallbackObj : null;
+  if (!found && !fb && typeof val !== "object") return null;
+  return {
+    ...(typeof val === "object" ? val : {}),
+    ...(fb || {}),
+    ...(found || {}),
+  };
 }
 
 function getProgrammeHierarchy(item, lookups) {
@@ -622,54 +629,84 @@ function HierarchyAncestry({ chain }) {
   );
 }
 
-function getItemHierarchyTrail(tab, item, lookups) {
-  if (!item || tab === "organizations" || tab === "subjects") return [];
+function getItemHierarchyTrail(tab, item, lookups, rawItem = null) {
+  if (!item || tab === "subjects") return [];
 
-  const orgNode = (o) =>
-    o ? { tierKey: "org", tierLabel: "Organization", name: o.name || o.organizationCode } : null;
-  const instNode = (i) =>
-    i ? { tierKey: "inst", tierLabel: "Institute", name: i.name || i.institutionCode } : null;
-  const colNode = (c) =>
-    c ? { tierKey: "college", tierLabel: "College", name: c.name || c.collegeCode } : null;
-  const progNode = (p) =>
-    p ? { tierKey: "prog", tierLabel: "Programme", name: p.name || p.programmeCode } : null;
+  const orgNode = (o) => {
+    const name = o?.name || o?.organizationCode;
+    return name ? { tierKey: "org", tierLabel: "Organization", name } : null;
+  };
+  const instNode = (i) => {
+    const name = i?.name || i?.institutionCode;
+    return name ? { tierKey: "inst", tierLabel: "Institute", name } : null;
+  };
+  const colNode = (c) => {
+    const name = c?.name || c?.collegeCode;
+    return name ? { tierKey: "college", tierLabel: "College", name } : null;
+  };
+  const progNode = (p) => {
+    const name = p?.name || p?.programmeCode;
+    return name ? { tierKey: "prog", tierLabel: "Programme", name } : null;
+  };
 
+  if (tab === "organizations") {
+    return [orgNode(item)].filter(Boolean);
+  }
   if (tab === "institutions") {
-    const org = resolveEntity(item.organizationId, lookups.organizations);
-    return [orgNode(org)].filter(Boolean);
+    const org = resolveEntity(item.organizationId, lookups.organizations, rawItem?.organizationId);
+    return [orgNode(org), instNode(item)].filter(Boolean);
   }
   if (tab === "colleges") {
-    const inst = resolveEntity(item.institutionId, lookups.institutions);
+    const inst = resolveEntity(item.institutionId, lookups.institutions, rawItem?.institutionId);
     const org = resolveEntity(inst?.organizationId, lookups.organizations);
-    return [orgNode(org), instNode(inst)].filter(Boolean);
+    return [orgNode(org), instNode(inst), colNode(item)].filter(Boolean);
   }
   if (tab === "programmes") {
-    const col = resolveEntity(item.collegeId, lookups.colleges);
+    const col = resolveEntity(item.collegeId, lookups.colleges, rawItem?.collegeId);
     const inst = resolveEntity(col?.institutionId, lookups.institutions);
     const org = resolveEntity(inst?.organizationId, lookups.organizations);
-    return [orgNode(org), instNode(inst), colNode(col)].filter(Boolean);
+    return [orgNode(org), instNode(inst), colNode(col), progNode(item)].filter(Boolean);
   }
   if (["offerings", "allocations", "academic", "enrollments", "attendance", "ica"].includes(tab)) {
-    const prog = resolveEntity(item.programmeId, lookups.programmes);
+    const prog = resolveEntity(item.programmeId, lookups.programmes, rawItem?.programmeId);
     const col = resolveEntity(prog?.collegeId, lookups.colleges);
     const inst = resolveEntity(col?.institutionId, lookups.institutions);
     const org = resolveEntity(inst?.organizationId, lookups.organizations);
     return [orgNode(org), instNode(inst), colNode(col), progNode(prog)].filter(Boolean);
   }
   if (tab === "users") {
-    const prog = resolveEntity(item.programmeId, lookups.programmes);
-    const col = resolveEntity(item.collegeId || prog?.collegeId, lookups.colleges);
-    const inst = resolveEntity(item.institutionId || col?.institutionId, lookups.institutions);
-    const org = resolveEntity(item.organizationId || inst?.organizationId, lookups.organizations);
+    const prog = resolveEntity(item.programmeId, lookups.programmes, rawItem?.programmeId);
+    const col = resolveEntity(item.collegeId || prog?.collegeId, lookups.colleges, rawItem?.collegeId);
+    const inst = resolveEntity(
+      item.institutionId || col?.institutionId,
+      lookups.institutions,
+      rawItem?.institutionId
+    );
+    const org = resolveEntity(
+      item.organizationId || inst?.organizationId,
+      lookups.organizations,
+      rawItem?.organizationId
+    );
     return [orgNode(org), instNode(inst), colNode(col), progNode(prog)].filter(Boolean);
   }
   return [];
 }
 
-function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
+function AdminPage({
+  user,
+  token,
+  onNavigate,
+  programmesOnly = false,
+  externalTab,
+  onTabChange,
+  onOverviewSync,
+}) {
   const [showTimetableModal, setShowTimetableModal] = useState(false);
   const [activeTab, setActiveTab] = useState(() => {
     if (programmesOnly) return "programmes";
+    if (externalTab && TABS.some((t) => t.key === externalTab) && canAccessAdminTab(user, externalTab)) {
+      return externalTab;
+    }
     const prefillTab = sessionStorage.getItem("admin_prefill_tab");
     if (prefillTab !== null) {
       sessionStorage.removeItem("admin_prefill_tab");
@@ -745,6 +782,27 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     }
   }, [activeTab, canAccessTab, programmesOnly]);
   const [rbacRoles, setRbacRoles] = useState([]);
+  const [roleSearch, setRoleSearch] = useState("");
+
+  useEffect(() => {
+    if (programmesOnly || !externalTab || externalTab === activeTab) return;
+    if (TABS.some((t) => t.key === externalTab) && canAccessTab(externalTab)) {
+      setActiveTab(externalTab);
+      setSearch("");
+      setError("");
+      setToast("");
+    }
+  }, [externalTab, activeTab, canAccessTab, programmesOnly]);
+
+  useEffect(() => {
+    if (!programmesOnly) onTabChange?.(activeTab);
+  }, [activeTab, onTabChange, programmesOnly]);
+
+  useEffect(() => {
+    if (!programmesOnly) {
+      onOverviewSync?.({ counts: overview, rolesCount: rbacRoles.length || null });
+    }
+  }, [overview, rbacRoles.length, onOverviewSync, programmesOnly]);
   const [rbacPermissions, setRbacPermissions] = useState([]);
   const [rbacPortals, setRbacPortals] = useState([]);
   const [rbacLoading, setRbacLoading] = useState(false);
@@ -1036,6 +1094,20 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       };
     });
   }, [rbacPortals, rbacPermissions]);
+
+  const isRbacDirty = useMemo(() => {
+    if (!selectedRole) return false;
+    const saved = buildPortalPermMap(selectedRole, rbacPermissions, rbacPortals);
+    return PORTALS.some((p) => {
+      const cur = selectedPortalPermIds[p] || new Set();
+      const orig = saved[p] || new Set();
+      if (cur.size !== orig.size) return true;
+      for (const id of cur) {
+        if (!orig.has(id)) return true;
+      }
+      return false;
+    });
+  }, [selectedRole, selectedPortalPermIds, rbacPermissions, rbacPortals]);
 
   const anyModalOpen = Boolean(editor || moveModal || reassignModal || newRoleModal);
 
@@ -1491,16 +1563,15 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   }
 
   function handleCardClick(e, item) {
-    if (!canManageActiveTab) return;
     if (e.target.closest('button, a, input, select, textarea, summary, [role="switch"]')) return;
-    openEdit(item);
+    openView(item);
   }
 
   function handleCardKeyDown(e, item) {
-    if (!canManageActiveTab || e.target !== e.currentTarget) return;
+    if (e.target !== e.currentTarget) return;
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
-      openEdit(item);
+      openView(item);
     }
   }
 
@@ -1621,7 +1692,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     setEditor({ mode: "create", data: defaults[activeTab] || {} });
   }
 
-  function openEdit(item) {
+  function openItemModal(item, mode = "view") {
     const clean = { ...item };
     for (const fk of [
       "organizationId",
@@ -1670,11 +1741,20 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       clean.credits = Number(clean.credits || 120);
     }
     setModalError("");
-    setEditor({ mode: "edit", id: item._id, data: clean });
+    setEditor({ mode, id: item._id, data: clean, rawItem: item });
+  }
+
+  function openView(item) {
+    openItemModal(item, "view");
+  }
+
+  function openEdit(item) {
+    openItemModal(item, "edit");
   }
 
   async function submitEditor(e) {
     e.preventDefault();
+    if (!editor || editor.mode === "view") return;
     setModalError("");
     setError("");
     setToast("");
@@ -1795,73 +1875,11 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
 
   return (
     <div className={`admin-page ${programmesOnly ? "programmes-admin-page" : ""}`}>
-      {programmesOnly ? (
+      {programmesOnly && (
         <header className="programs-heading">
           <div className="programs-heading-title"><span aria-hidden="true">⌂</span><div><h1>Programs</h1><p>{items.filter((item) => !item.isDeleted).length} records in all organizations</p></div></div>
           <div className="programs-heading-actions"><div className="programs-view-toggle"><button type="button" onClick={() => onNavigate?.("/admin/graph")}>♧ &nbsp;Graph</button><button type="button" className={viewMode === "list" ? "selected" : ""} onClick={() => { setViewMode("list"); localStorage.setItem("admin_view_mode", "list"); }}>▤ &nbsp;Table</button><button type="button" className={viewMode === "grid" ? "selected" : ""} onClick={() => { setViewMode("grid"); localStorage.setItem("admin_view_mode", "grid"); }}>▦ &nbsp;Grid</button></div>{canManageActiveTab && <button type="button" className="programs-create-btn" onClick={openCreate}>＋ New program</button>}</div>
         </header>
-      ) : (overview || canManageRbac) && (
-        <section className="admin-overview-banner" aria-label="Database overview">
-          {overview && Object.keys(OVERVIEW_META).map((k) => {
-            const v = overview[k];
-            if (!v) return null;
-            const meta = OVERVIEW_META[k];
-            const adminType = user?.role === "admin" ? user?.adminType || "super_admin" : null;
-            if (adminType === "org_admin" && meta.tab === "organizations") return null;
-            if (
-              adminType === "institute_admin" &&
-              (meta.tab === "organizations" || meta.tab === "institutions")
-            ) {
-              return null;
-            }
-            if (
-              adminType === "college_admin" &&
-              (meta.tab === "organizations" ||
-                meta.tab === "institutions" ||
-                meta.tab === "colleges")
-            ) {
-              return null;
-            }
-            if (!canAccessTab(meta.tab)) {
-              return null;
-            }
-            const isActive = activeTab === meta.tab;
-            return (
-              <button
-                key={k}
-                type="button"
-                aria-pressed={isActive}
-                className={`admin-stat-chip ${isActive ? "active" : ""}`}
-                onClick={() => {
-                  setActiveTab(meta.tab);
-                  setSearch("");
-                  setError("");
-                  setToast("");
-                }}
-              >
-                <span className="stat-key">{meta.label}</span>
-                <strong className="stat-val">{v.active}</strong>
-                {v.deleted > 0 && <span className="stat-del">{v.deleted} del</span>}
-              </button>
-            );
-          })}
-          {canManageRbac && (
-            <button
-              type="button"
-              aria-pressed={activeTab === "rbac"}
-              className={`admin-stat-chip ${activeTab === "rbac" ? "active" : ""}`}
-              onClick={() => {
-                setActiveTab("rbac");
-                setSearch("");
-                setError("");
-                setToast("");
-              }}
-            >
-              <span className="stat-key">Roles &amp; Permissions</span>
-              <strong className="stat-val">{rbacRoles.length || "RBAC"}</strong>
-            </button>
-          )}
-        </section>
       )}
 
       {error && (
@@ -1875,7 +1893,11 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
         </div>
       )}
 
-      <section className={`admin-panel ${programmesOnly ? "programs-panel" : ""}`}>
+      <section
+        className={`admin-panel ${programmesOnly ? "programs-panel" : ""} ${
+          activeTab === "rbac" && canManageRbac && !programmesOnly ? "admin-panel-plain" : ""
+        }`}
+      >
         {activeTab === "rbac" && canManageRbac && !programmesOnly ? (
           <div className="rbac-layout">
             <div className="rbac-roles-panel">
@@ -1895,71 +1917,118 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                   + New Role
                 </button>
               </div>
+              <div className="rbac-role-search-wrap">
+                <svg
+                  className="rbac-role-search-icon"
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <circle cx="11" cy="11" r="8" />
+                  <path d="m21 21-4.3-4.3" />
+                </svg>
+                <input
+                  type="search"
+                  className="rbac-role-search"
+                  aria-label="Search roles"
+                  placeholder="Search roles..."
+                  value={roleSearch}
+                  onChange={(e) => setRoleSearch(e.target.value)}
+                />
+              </div>
               {rbacLoading ? (
                 <p className="admin-muted">Loading roles...</p>
               ) : rbacRoles.length === 0 ? (
                 <p className="admin-muted">No roles found.</p>
               ) : (
                 <div className="rbac-role-list" role="listbox" aria-label="RBAC Roles">
-                  {rbacRoles.map((role) => {
-                    const isSelected = role._id === selectedRoleId;
-                    const permCount =
-                      typeof role.permissionCount === "number"
-                        ? role.permissionCount
-                        : (role.permissions || []).length;
-                    return (
-                      <div
-                        key={role._id}
-                        className={`rbac-role-card ${isSelected ? "selected" : ""} ${
-                          role.isActive === false ? "inactive" : ""
-                        }`}
-                      >
-                        <button
-                          type="button"
-                          className="rbac-role-select-btn"
-                          onClick={() => applySelectedRole(role, rbacPermissions, rbacPortals)}
-                          aria-selected={isSelected}
+                  {rbacRoles
+                    .filter((role) => {
+                      const q = roleSearch.trim().toLowerCase();
+                      if (!q) return true;
+                      return (
+                        role.name?.toLowerCase().includes(q) ||
+                        role.code?.toLowerCase().includes(q) ||
+                        role.description?.toLowerCase().includes(q)
+                      );
+                    })
+                    .map((role) => {
+                      const isSelected = role._id === selectedRoleId;
+                      const permCount =
+                        typeof role.permissionCount === "number"
+                          ? role.permissionCount
+                          : (role.permissions || []).length;
+                      const hasMenuActions = role.code !== "super_admin" || !role.isSystem;
+                      return (
+                        <div
+                          key={role._id}
+                          className={`rbac-role-card ${isSelected ? "selected" : ""} ${
+                            role.isActive === false ? "inactive" : ""
+                          }`}
                         >
-                          <div className="rbac-role-top">
-                            <strong>{role.name}</strong>
-                            <span className={`pill ${role.isActive !== false ? "act" : "del"}`}>
-                              {role.isActive !== false ? "Active" : "Inactive"}
-                            </span>
-                          </div>
-                          <div className="rbac-role-meta">
-                            <code>{role.code}</code>
-                            <span>{role.isSystem ? "System" : "Custom"}</span>
-                            <span>{permCount} perms</span>
-                          </div>
-                          {role.description && (
-                            <p className="rbac-role-desc">{role.description}</p>
-                          )}
-                        </button>
-                        <div className="rbac-role-actions">
-                          {role.code !== "super_admin" && (
+                          <div className="rbac-role-card-row">
                             <button
                               type="button"
-                              className="mini-btn"
-                              disabled={rbacSaving}
-                              onClick={() => handleToggleRoleActive(role)}
+                              className="rbac-role-select-btn"
+                              onClick={() => applySelectedRole(role, rbacPermissions, rbacPortals)}
+                              aria-selected={isSelected}
                             >
-                              {role.isActive !== false ? "Disable" : "Enable"}
+                              <div className="rbac-role-top">
+                                <strong>{role.name}</strong>
+                                <span className="rbac-type-pill">
+                                  {role.isSystem ? "System" : "Custom"}
+                                </span>
+                                <span className="rbac-perm-count">{permCount} perms</span>
+                              </div>
+                              <div className="rbac-role-bottom">
+                                {role.description ? (
+                                  <p className="rbac-role-desc">{role.description}</p>
+                                ) : (
+                                  <code className="rbac-role-code">{role.code}</code>
+                                )}
+                                {(isSelected || role.isActive === false) && (
+                                  <span className={`pill ${role.isActive !== false ? "act" : "del"}`}>
+                                    {role.isActive !== false ? "Active" : "Inactive"}
+                                  </span>
+                                )}
+                              </div>
                             </button>
-                          )}
-                          {!role.isSystem && (
-                            <button
-                              type="button"
-                              className="mini-btn danger"
-                              disabled={rbacSaving}
-                              onClick={() => handleDeleteRole(role)}
-                            >
-                              Delete
-                            </button>
-                          )}
+                            {hasMenuActions && (
+                              <details className="programs-menu rbac-role-menu">
+                                <summary aria-label={`Actions for ${role.name}`}>⋮</summary>
+                                <div className="programs-menu-list">
+                                  {role.code !== "super_admin" && (
+                                    <button
+                                      type="button"
+                                      disabled={rbacSaving}
+                                      onClick={() => handleToggleRoleActive(role)}
+                                    >
+                                      {role.isActive !== false ? "Disable" : "Enable"}
+                                    </button>
+                                  )}
+                                  {!role.isSystem && (
+                                    <button
+                                      type="button"
+                                      className="danger"
+                                      disabled={rbacSaving}
+                                      onClick={() => handleDeleteRole(role)}
+                                    >
+                                      Delete
+                                    </button>
+                                  )}
+                                </div>
+                              </details>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })}
+                      );
+                    })}
                 </div>
               )}
             </div>
@@ -1983,14 +2052,29 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                   </p>
                 </div>
                 {selectedRole && portalSections.length > 0 && (
-                  <button
-                    type="button"
-                    className="admin-action-btn rbac-portal-save-btn"
-                    disabled={rbacLoading || Boolean(savingPortal)}
-                    onClick={handleSavePermissions}
-                  >
-                    {savingPortal ? "Saving..." : "Save Permissions"}
-                  </button>
+                  <div className="rbac-header-actions">
+                    {isRbacDirty && (
+                      <span className="rbac-unsaved-pill">Unsaved changes</span>
+                    )}
+                    <button
+                      type="button"
+                      className="admin-action-btn rbac-portal-save-btn"
+                      disabled={rbacLoading || Boolean(savingPortal)}
+                      onClick={handleSavePermissions}
+                    >
+                      {savingPortal ? "Saving..." : "Save Permissions"}
+                    </button>
+                    {isRbacDirty && (
+                      <button
+                        type="button"
+                        className="rbac-discard-btn"
+                        disabled={rbacLoading || Boolean(savingPortal)}
+                        onClick={() => applySelectedRole(selectedRole, rbacPermissions, rbacPortals)}
+                      >
+                        Discard
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
               {rbacLoading ? (
@@ -2003,12 +2087,6 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                 const activeSection =
                   portalSections.find((s) => s.key === activePortalTab) || portalSections[0];
                 const portalSet = selectedPortalPermIds[activeSection.key] || new Set();
-                const enabledCount = activeSection.permissions.filter(
-                  (p) =>
-                    portalSet.has(String(p._id)) ||
-                    isLockedPortalPermission(selectedRole, activeSection.key, p)
-                ).length;
-                const totalCount = activeSection.permissions.length;
 
                 return (
                   <div className="rbac-portal-tabs-wrap">
@@ -2042,7 +2120,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                               className="rbac-portal-tab-count"
                               aria-label={`${tabEnabledCount} of ${tabTotalCount} permissions enabled`}
                             >
-                              {tabEnabledCount} / {tabTotalCount}
+                              {tabEnabledCount}/{tabTotalCount}
                             </span>
                           </button>
                         );
@@ -2057,21 +2135,15 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                       aria-label={activeSection.label}
                       className="rbac-portal-section"
                     >
-                      <div className="rbac-portal-header">
-                        <div className="rbac-portal-heading">
-                          <h3 className="rbac-portal-title">{activeSection.label}</h3>
-                          <span
-                            className="rbac-portal-badge"
-                            aria-label={`${enabledCount} of ${totalCount} permissions enabled`}
-                          >
-                            {enabledCount} / {totalCount}
-                          </span>
-                        </div>
-                      </div>
                       {activeSection.groups.length === 0 ? (
                         <p className="admin-muted">No permissions configured for this portal.</p>
                       ) : (
-                        <div className="rbac-matrix-groups">
+                        <div className="rbac-matrix-table">
+                          <div className="rbac-matrix-thead">
+                            <span>Module</span>
+                            <span>Permissions &amp; Actions</span>
+                            <span className="rbac-col-select">Select All</span>
+                          </div>
                           {activeSection.groups.map(({ resource, permissions }) => {
                             const editablePerms = permissions.filter(
                               (p) =>
@@ -2084,26 +2156,10 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                             return (
                               <div
                                 key={`${activeSection.key}-${resource}`}
-                                className="rbac-resource-group"
+                                className="rbac-matrix-row"
                               >
-                                <div className="rbac-resource-header">
-                                  <span className="rbac-resource-title">{resource}</span>
-                                  {editablePerms.length > 0 && (
-                                    <button
-                                      type="button"
-                                      className="mini-btn"
-                                      onClick={() =>
-                                        togglePortalResourcePermissions(
-                                          activeSection.key,
-                                          permissions
-                                        )
-                                      }
-                                    >
-                                      {allChecked ? "Clear all" : "Select all"}
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="rbac-perm-grid">
+                                <span className="rbac-resource-title">{resource}</span>
+                                <div className="rbac-perm-inline">
                                   {permissions.map((perm) => {
                                     const locked = isLockedPortalPermission(
                                       selectedRole,
@@ -2132,39 +2188,36 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                                           }
                                         />
                                         <span className="rbac-perm-action">{perm.action}</span>
-                                        <span className="rbac-perm-key">{perm.key}</span>
+                                        <code className="rbac-perm-key">{perm.key}</code>
                                         {locked && (
                                           <span
                                             className="rbac-lock-badge"
                                             aria-label="Locked"
                                           >
-                                            <svg
-                                              width="11"
-                                              height="11"
-                                              viewBox="0 0 24 24"
-                                              fill="none"
-                                              stroke="currentColor"
-                                              strokeWidth="2.4"
-                                              strokeLinecap="round"
-                                              strokeLinejoin="round"
-                                              aria-hidden="true"
-                                            >
-                                              <rect
-                                                x="3"
-                                                y="11"
-                                                width="18"
-                                                height="11"
-                                                rx="2"
-                                                ry="2"
-                                              />
-                                              <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                                            </svg>
                                             Locked
                                           </span>
                                         )}
                                       </label>
                                     );
                                   })}
+                                </div>
+                                <div className="rbac-col-select">
+                                  {editablePerms.length > 1 ? (
+                                    <button
+                                      type="button"
+                                      className="rbac-select-link"
+                                      onClick={() =>
+                                        togglePortalResourcePermissions(
+                                          activeSection.key,
+                                          permissions
+                                        )
+                                      }
+                                    >
+                                      {allChecked ? "Clear all" : "Select all"}
+                                    </button>
+                                  ) : (
+                                    <span className="admin-muted">-</span>
+                                  )}
                                 </div>
                               </div>
                             );
@@ -2445,11 +2498,11 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               return (
                 <div
                   key={item._id}
-                  className={`admin-grid-card ${programmesOnly ? "programs-card" : ""} ${item.isDeleted ? "row-deleted" : ""} ${canManageActiveTab ? "is-clickable" : ""}`}
+                  className={`admin-grid-card ${programmesOnly ? "programs-card" : ""} ${item.isDeleted ? "row-deleted" : ""} is-clickable`}
                   onClick={(e) => handleCardClick(e, item)}
                   onKeyDown={(e) => handleCardKeyDown(e, item)}
-                  tabIndex={canManageActiveTab ? 0 : undefined}
-                  role={canManageActiveTab ? "button" : undefined}
+                  tabIndex={0}
+                  role="button"
                 >
                   {programmesOnly ? (
                     (() => {
@@ -2831,7 +2884,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       )}
 
       {editor && (() => {
-        const modalHierarchy = getItemHierarchyTrail(activeTab, editor.data, lookups);
+        const modalHierarchy = getItemHierarchyTrail(activeTab, editor.data, lookups, editor.rawItem);
         return (
         <div className="admin-modal-backdrop" onClick={closeModals}>
           <form
@@ -2844,23 +2897,36 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
           >
             <HierarchyAncestry chain={modalHierarchy} />
             <h2 id="admin-editor-title">
-              {editor.mode === "create" ? "Add" : "Edit"} {currentTabMeta.label}
+              {editor.mode === "create"
+                ? "Add"
+                : editor.mode === "view"
+                  ? "View"
+                  : "Edit"}{" "}
+              {currentTabMeta.label}
             </h2>
-            <EditorFields
-              tab={activeTab}
-              data={editor.data}
-              mode={editor.mode}
-              setData={(d) => setEditor((prev) => ({ ...prev, data: d }))}
-              lookups={editorLookups}
-              isSuperAdmin={isSuperAdmin}
-            />
+            {editor.mode === "view" ? (
+              <ReadOnlyFields
+                tab={activeTab}
+                item={editor.rawItem || editor.data}
+                lookups={editorLookups}
+              />
+            ) : (
+              <EditorFields
+                tab={activeTab}
+                data={editor.data}
+                mode={editor.mode}
+                setData={(d) => setEditor((prev) => ({ ...prev, data: d }))}
+                lookups={editorLookups}
+                isSuperAdmin={isSuperAdmin}
+              />
+            )}
             {modalError && (
               <div className="admin-alert error modal-error" role="alert">
                 {modalError}
               </div>
             )}
             <div className="modal-actions">
-              {editor.mode === "edit" && canManageActiveTab && (
+              {editor.mode !== "create" && canManageActiveTab && (
                 !editor.data?.isDeleted ? (
                   <button
                     type="button"
@@ -2881,17 +2947,46 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                   </button>
                 )
               )}
-              <button
-                type="button"
-                className="admin-action-btn secondary"
-                onClick={closeModals}
-                disabled={saving}
-              >
-                Cancel
-              </button>
-              <button type="submit" className="admin-action-btn" disabled={saving}>
-                {saving ? "Saving..." : "Save"}
-              </button>
+              {editor.mode === "view" ? (
+                <>
+                  <button
+                    key="close-btn"
+                    type="button"
+                    className="admin-action-btn secondary"
+                    onClick={closeModals}
+                  >
+                    Close
+                  </button>
+                  {canManageActiveTab && (
+                    <button
+                      key="edit-btn"
+                      type="button"
+                      className="admin-action-btn"
+                      onClick={() => {
+                        setModalError("");
+                        setEditor((prev) => (prev ? { ...prev, mode: "edit" } : prev));
+                      }}
+                    >
+                      Edit
+                    </button>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    key="cancel-btn"
+                    type="button"
+                    className="admin-action-btn secondary"
+                    onClick={closeModals}
+                    disabled={saving}
+                  >
+                    Cancel
+                  </button>
+                  <button key="save-btn" type="submit" className="admin-action-btn" disabled={saving}>
+                    {saving ? "Saving..." : "Save"}
+                  </button>
+                </>
+              )}
             </div>
           </form>
         </div>
@@ -3067,6 +3162,49 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       )}
       {showTimetableModal && (
         <TimetableUploadModal token={token} onClose={() => setShowTimetableModal(false)} />
+      )}
+    </div>
+  );
+}
+
+function ReadOnlyFields({ tab, item, lookups }) {
+  const fields = getAllItemFields(item || {});
+  const records = tab === "attendance" && Array.isArray(item?.records) ? item.records : [];
+  return (
+    <div className="hg-drawer-section">
+      <span className="hg-section-label">Read-only details</span>
+      <div className="hg-fields-list">
+        {fields.map(([k, v]) => (
+          <div key={k} className="hg-field-row">
+            <span>{k}</span>
+            <strong>{v}</strong>
+          </div>
+        ))}
+      </div>
+      {records.length > 0 && (
+        <div className="attendance-records-editor">
+          <div className="attendance-records-title">
+            Student Attendance ({records.filter((r) => Boolean(r.isPresent)).length}/{records.length})
+          </div>
+          <div className="attendance-records-list">
+            {records.map((rec, idx) => {
+              const sid = rec.studentId?._id || rec.studentId;
+              const stu =
+                typeof rec.studentId === "object" && rec.studentId?.sapId
+                  ? rec.studentId
+                  : lookups.allUsers.find((s) => s._id === sid);
+              const label = stu ? `${stu.sapId} — ${stu.name}` : `Unknown Student (${sid})`;
+              return (
+                <div key={sid || idx} className="attendance-record-row">
+                  <span className="attendance-student-name">{label}</span>
+                  <span className={`pill ${rec.isPresent ? "act" : "del"}`}>
+                    {rec.isPresent ? "Present" : "Absent"}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </div>
       )}
     </div>
   );
