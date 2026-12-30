@@ -40,7 +40,7 @@ const configuredOrigins = (
 const defaultDevOrigins =
   process.env.NODE_ENV === "production"
     ? []
-    : ["http://localhost:5173", "http://10.200.128.79:5173","http://10.200.128.195:5173/ ","http://10.200.128.195:5173","http://10.200.128.69:5173", "http://127.0.0.1:5173", "http://10.200.129.87:5173" ,"http://10.200.129.132:5173"];
+    : [/^http:\/\/(localhost|\d{1,3}(\.\d{1,3}){3}):5173$/];
 
 
 logger.info("Configured CORS origins", { count: configuredOrigins.length });
@@ -53,7 +53,7 @@ app.use(
     origin(origin, callback) {
       // Allow non-browser / same-origin requests without an Origin header
       if (!origin) return callback(null, true);
-      if (allowedOrigins.has(origin)) return callback(null, true);
+      if (allowedOrigins.has(origin) || defaultDevOrigins.some((pattern) => pattern.test(origin))) return callback(null, true);
       return callback(new Error("CORS origin not allowed"));
     },
     credentials: true,

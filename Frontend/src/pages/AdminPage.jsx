@@ -601,12 +601,13 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     return new URLSearchParams(window.location.search).get("q") || "";
   });
   const [loadedKey, setLoadedKey] = useState("");
-  const [page, setPage] = useState(1);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const loadMoreRef = useRef(null);
   const [paginationMeta, setPaginationMeta] = useState({
     total: 0,
-    page: 1,
-    limit: 200,
+    limit: 60,
     hasMore: false,
+    nextCursor: null,
   });
   const [reloadTick, setReloadTick] = useState(0);
   const [lookupTick, setLookupTick] = useState(0);
@@ -638,7 +639,6 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     const firstAllowed = TABS.find((t) => canAccessTab(t.key));
     if (firstAllowed && firstAllowed.key !== activeTab) {
       setActiveTab(firstAllowed.key);
-      setPage(1);
     }
   }, [activeTab, canAccessTab, programmesOnly]);
   const [rbacRoles, setRbacRoles] = useState([]);
@@ -691,7 +691,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   const [modalError, setModalError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const requestKey = `${activeTab}:${includeDeleted}:${page}:${reloadTick}`;
+  const requestKey = `${activeTab}:${includeDeleted}:${reloadTick}`;
   const loading = loadedKey !== requestKey;
 
   const headers = useMemo(
@@ -759,15 +759,15 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     const tab = TABS.find((t) => t.key === activeTab);
     (async () => {
       try {
-        const data = await apiCall(`${tab.endpoint}?includeDeleted=${includeDeleted}&page=${page}`);
+        const data = await apiCall(`${tab.endpoint}?includeDeleted=${includeDeleted}&limit=60`);
         if (!active) return;
         const loadedItems = data.items || [];
         setItems(loadedItems);
         setPaginationMeta({
           total: typeof data.total === "number" ? data.total : loadedItems.length,
-          page: data.page || page,
-          limit: data.limit || 200,
+          limit: data.limit || 60,
           hasMore: Boolean(data.hasMore),
+          nextCursor: data.nextCursor || null,
         });
         setError("");
       } catch (err) {
@@ -780,7 +780,54 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
     return () => {
       active = false;
     };
-  }, [activeTab, includeDeleted, page, requestKey, apiCall, programmesOnly, canAccessTab]);
+  }, [activeTab, includeDeleted, requestKey, apiCall, programmesOnly, canAccessTab]);
+
+  const handleLoadMore = useCallback(async () => {
+    if (loadingMore || !paginationMeta.hasMore || !paginationMeta.nextCursor) return;
+    const tab = TABS.find((t) => t.key === activeTab);
+    if (!tab) return;
+    setLoadingMore(true);
+    try {
+      const data = await apiCall(
+        `${tab.endpoint}?includeDeleted=${includeDeleted}&limit=60&cursor=${encodeURIComponent(
+          paginationMeta.nextCursor
+        )}`
+      );
+      const nextItems = data.items || [];
+      setItems((prev) => {
+        const seen = new Set(prev.map((x) => String(x._id)));
+        return [...prev, ...nextItems.filter((x) => !seen.has(String(x._id)))];
+      });
+      setPaginationMeta({
+        total: typeof data.total === "number" ? data.total : 0,
+        limit: data.limit || 60,
+        hasMore: Boolean(data.hasMore),
+        nextCursor: data.nextCursor || null,
+      });
+      setError("");
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }, [loadingMore, paginationMeta, activeTab, includeDeleted, apiCall]);
+
+  useEffect(() => {
+    const el = loadMoreRef.current;
+    if (!el || loading || loadingMore || !paginationMeta.hasMore || !paginationMeta.nextCursor) {
+      return undefined;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) {
+          handleLoadMore();
+        }
+      },
+      { rootMargin: "200px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [loading, loadingMore, paginationMeta.hasMore, paginationMeta.nextCursor, handleLoadMore]);
 
   const loadRbacRoles = useCallback(async () => {
     if (!canManageRbac) return [];
@@ -1655,7 +1702,6 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
                 className={`admin-stat-chip ${isActive ? "active" : ""}`}
                 onClick={() => {
                   setActiveTab(meta.tab);
-                  setPage(1);
                   setSearch("");
                   setError("");
                   setToast("");
@@ -1674,7 +1720,6 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               className={`admin-stat-chip ${activeTab === "rbac" ? "active" : ""}`}
               onClick={() => {
                 setActiveTab("rbac");
-                setPage(1);
                 setSearch("");
                 setError("");
                 setToast("");
@@ -2073,7 +2118,6 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               checked={includeDeleted}
               onChange={(e) => {
                 setIncludeDeleted(e.target.checked);
-                setPage(1);
                 setError("");
               }}
             />
@@ -2570,32 +2614,14 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             </table>
           </div>
         )}
-        {!loading && paginationMeta.total > 0 && (paginationMeta.total > items.length || paginationMeta.page > 1) && (
-          <div className="admin-pagination">
+        {!loading && paginationMeta.total > 0 && (paginationMeta.hasMore || items.length < paginationMeta.total) && (
+          <div ref={loadMoreRef} className="admin-pagination">
             <span className="admin-pagination-info">
-              Showing {(paginationMeta.page - 1) * paginationMeta.limit + 1}–
-              {(paginationMeta.page - 1) * paginationMeta.limit + items.length} of{" "}
-              {paginationMeta.total} records (Page {paginationMeta.page} of{" "}
-              {Math.max(1, Math.ceil(paginationMeta.total / paginationMeta.limit))})
+              Showing {items.length} of {paginationMeta.total} records
             </span>
-            <div className="admin-pagination-actions">
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={paginationMeta.page <= 1}
-                onClick={() => setPage((p) => Math.max(1, p - 1))}
-              >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="mini-btn"
-                disabled={!paginationMeta.hasMore}
-                onClick={() => setPage((p) => p + 1)}
-              >
-                Next
-              </button>
-            </div>
+            {loadingMore && (
+              <span className="admin-pagination-info">Loading more...</span>
+            )}
           </div>
         )}
         </>

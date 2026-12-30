@@ -306,7 +306,9 @@ function handleError(res, err, fallbackMsg) {
   return res.status(500).json({ message: fallbackMsg });
 }
 
-function parsePagination(query, defaultLimit = 200, maxLimit = 1000) {
+const ISO_DATE_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+function parseCursorLimit(query, defaultLimit = 200, maxLimit = 1000) {
   let limit = defaultLimit;
   if (query.limit !== undefined && query.limit !== "") {
     const rawLimit = String(query.limit).trim();
@@ -320,33 +322,74 @@ function parsePagination(query, defaultLimit = 200, maxLimit = 1000) {
     limit = Math.min(parsedLimit, maxLimit);
   }
 
-  let page = 1;
-  if (query.page !== undefined && query.page !== "") {
-    const rawPage = String(query.page).trim();
-    if (!/^\d+$/.test(rawPage)) {
-      return { error: "page must be a positive integer" };
-    }
-    const parsedPage = Number(rawPage);
-    if (!Number.isSafeInteger(parsedPage) || parsedPage < 1) {
-      return { error: "page must be a positive integer" };
-    }
-    page = parsedPage;
-  }
+  const cursor = typeof query.cursor === "string" ? query.cursor.trim() : "";
+  return { limit, cursor };
+}
 
-  let skip = (page - 1) * limit;
-  if (query.skip !== undefined && query.skip !== "") {
-    const rawSkip = String(query.skip).trim();
-    if (!/^\d+$/.test(rawSkip)) {
-      return { error: "skip must be a non-negative integer" };
-    }
-    const parsedSkip = Number(rawSkip);
-    if (!Number.isSafeInteger(parsedSkip) || parsedSkip < 0) {
-      return { error: "skip must be a non-negative integer" };
-    }
-    skip = parsedSkip;
-  }
+function ensureDeterministicSort(sort) {
+  if (sort && Object.prototype.hasOwnProperty.call(sort, "_id")) return sort;
+  return { ...(sort || {}), _id: 1 };
+}
 
-  return { limit, page, skip };
+function encodeCursor(doc, sort) {
+  const payload = {};
+  for (const key of Object.keys(sort)) {
+    payload[key] = doc[key] ?? null;
+  }
+  return Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
+}
+
+function decodeCursor(rawCursor, sort, Model) {
+  let parsed;
+  try {
+    parsed = JSON.parse(Buffer.from(rawCursor, "base64url").toString("utf8"));
+  } catch {
+    throw httpError(400, "Invalid pagination cursor");
+  }
+  if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw httpError(400, "Invalid pagination cursor");
+  }
+  if (!isValidObjectId(parsed._id)) {
+    throw httpError(400, "Invalid pagination cursor");
+  }
+  const values = { _id: new mongoose.Types.ObjectId(parsed._id) };
+  for (const key of Object.keys(sort)) {
+    if (key === "_id") continue;
+    const rawVal = parsed[key] ?? null;
+    if (
+      rawVal !== null &&
+      Model?.schema?.path(key)?.instance === "Date" &&
+      typeof rawVal === "string" &&
+      ISO_DATE_RE.test(rawVal)
+    ) {
+      values[key] = new Date(rawVal);
+    } else {
+      values[key] = rawVal;
+    }
+  }
+  return values;
+}
+
+function buildCursorFilter(sort, cursorValues) {
+  const orBranches = [];
+  const eqPrefix = [];
+  for (const [key, dir] of Object.entries(sort)) {
+    const val = cursorValues[key] ?? null;
+    if (val === null) {
+      // MongoDB $gt: null only matches BSON null; $ne: null matches non-null values that sort after null.
+      if (dir !== -1) {
+        const cmp = { [key]: { $ne: null } };
+        orBranches.push(eqPrefix.length ? { $and: [...eqPrefix, cmp] } : cmp);
+      }
+      eqPrefix.push({ [key]: null });
+    } else {
+      const cmp = { [key]: { [dir === -1 ? "$lt" : "$gt"]: val } };
+      orBranches.push(eqPrefix.length ? { $and: [...eqPrefix, cmp] } : cmp);
+      eqPrefix.push({ [key]: val });
+    }
+  }
+  if (orBranches.length === 0) return null;
+  return orBranches.length === 1 ? orBranches[0] : { $or: orBranches };
 }
 
 function normalizeBatchValue(batch, type) {
@@ -423,7 +466,7 @@ function registerStandardCrud({
   sort = { createdAt: -1 },
   softDeleteExtra = {},
   restoreExtra = {},
-  limit = 200,
+  limit = 60,
   maxLimit = 1000,
   beforeCreate = null,
   beforeUpdate = null,
@@ -436,27 +479,36 @@ function registerStandardCrud({
 
   router.get(path, readGuard, async (req, res) => {
     try {
-      const pagination = parsePagination(req.query, limit, maxLimit);
-      if (pagination.error) {
-        return res.status(400).json({ message: pagination.error });
+      const { limit: pageLimit, cursor, error: limitError } = parseCursorLimit(req.query, limit, maxLimit);
+      if (limitError) {
+        return res.status(400).json({ message: limitError });
       }
+      const effectiveSort = ensureDeterministicSort(sort);
       const filter = {
         ...deletedFilter(req.query.includeDeleted),
         ...getScopeFilter(req.adminScope, path),
       };
-      let q = Model.find(filter).sort(sort).skip(pagination.skip).limit(pagination.limit);
+      const cursorFilter = cursor
+        ? buildCursorFilter(effectiveSort, decodeCursor(cursor, effectiveSort, Model))
+        : null;
+      const queryFilter = cursorFilter ? { $and: [filter, cursorFilter] } : filter;
+
+      let q = Model.find(queryFilter).sort(effectiveSort).limit(pageLimit + 1);
       for (const pop of populate) q = q.populate(pop);
-      const [total, items] = await Promise.all([
+      const [total, rawDocs] = await Promise.all([
         Model.countDocuments(filter),
         q.lean(),
       ]);
+      const hasMore = rawDocs.length > pageLimit;
+      const items = hasMore ? rawDocs.slice(0, pageLimit) : rawDocs;
+      const nextCursor = hasMore ? encodeCursor(items[items.length - 1], effectiveSort) : null;
       const mappedItems = transformItem ? items.map(transformItem) : items;
       return res.json({
         items: mappedItems,
         total,
-        page: pagination.page,
-        limit: pagination.limit,
-        hasMore: pagination.skip + items.length < total,
+        limit: pageLimit,
+        hasMore,
+        nextCursor,
       });
     } catch (err) {
       return handleError(res, err, `Failed to load ${label}`);
@@ -595,11 +647,12 @@ router.get(
 // USERS (custom password hashing + strict allowlist + safe projection)
 router.get("/users", requireAnyPermission(["users:read", "users:manage"], "admin"), async (req, res) => {
   try {
-    const pagination = parsePagination(req.query, 500, 1000);
-    if (pagination.error) {
-      return res.status(400).json({ message: pagination.error });
+    const { limit: pageLimit, cursor, error: limitError } = parseCursorLimit(req.query, 60, 1000);
+    if (limitError) {
+      return res.status(400).json({ message: limitError });
     }
 
+    const effectiveSort = ensureDeterministicSort({ role: 1, sapId: 1 });
     const filter = {
       ...deletedFilter(req.query.includeDeleted),
       ...getScopeFilter(req.adminScope, "users"),
@@ -611,24 +664,32 @@ router.get("/users", requireAnyPermission(["users:read", "users:manage"], "admin
       filter.role = req.query.role;
     }
 
-    const [total, rawItems] = await Promise.all([
+    const cursorFilter = cursor
+      ? buildCursorFilter(effectiveSort, decodeCursor(cursor, effectiveSort, User))
+      : null;
+    const queryFilter = cursorFilter ? { $and: [filter, cursorFilter] } : filter;
+
+    const [total, rawDocs] = await Promise.all([
       User.countDocuments(filter),
-      User.find(filter)
+      User.find(queryFilter)
         .select(USER_SAFE_PROJECTION)
         .populate("programmeId", "programmeCode name isDeleted collegeId")
         .populate("collegeId", "collegeCode name isDeleted")
-        .sort({ role: 1, sapId: 1 })
-        .skip(pagination.skip)
-        .limit(pagination.limit)
+        .sort(effectiveSort)
+        .limit(pageLimit + 1)
         .lean(),
     ]);
+
+    const hasMore = rawDocs.length > pageLimit;
+    const rawItems = hasMore ? rawDocs.slice(0, pageLimit) : rawDocs;
+    const nextCursor = hasMore ? encodeCursor(rawItems[rawItems.length - 1], effectiveSort) : null;
 
     return res.json({
       items: rawItems.map(sanitizeUser),
       total,
-      page: pagination.page,
-      limit: pagination.limit,
-      hasMore: pagination.skip + rawItems.length < total,
+      limit: pageLimit,
+      hasMore,
+      nextCursor,
     });
   } catch (err) {
     return handleError(res, err, "Failed to load users");
@@ -1482,7 +1543,6 @@ registerStandardCrud({
     PROG_HIERARCHY_POPULATE,
   ],
   sort: { academicYear: -1, semester: 1, division: 1, batch: 1 },
-  limit: 500,
   beforeCreate: async (payload) => {
     if (payload.studentId) {
       await assertActiveRef(User, payload.studentId, "Student user", { role: "student" });
@@ -1666,7 +1726,6 @@ registerStandardCrud({
     PROG_HIERARCHY_POPULATE,
   ],
   sort: { academicYear: -1, semester: 1, division: 1 },
-  limit: 500,
   beforeCreate: async (payload) => {
     if (payload.batch === "") payload.batch = null;
     if (payload.studentId) {
@@ -1715,7 +1774,6 @@ registerStandardCrud({
     PROG_HIERARCHY_POPULATE,
   ],
   sort: { startTime: -1 },
-  limit: 300,
   beforeCreate: async (payload, req) => {
     if (!payload.markedBy) payload.markedBy = req.user.userId;
     if (payload.batch !== undefined) {
@@ -1782,7 +1840,6 @@ registerStandardCrud({
     PROG_HIERARCHY_POPULATE,
   ],
   sort: { academicYear: -1, semester: 1 },
-  limit: 500,
   beforeCreate: async (payload, req) => {
     payload.lastModifiedBy = req.user.userId;
     if (payload.status === "ABSENT") payload.marksAwarded = null;
