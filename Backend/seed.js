@@ -175,6 +175,7 @@ async function seed() {
   ];
 
   const divisions = ["A", "B", "C"];
+  const ACTIVE_SEMESTERS = [3, 1, 5];
   const studentDocs = [];
   const studentMeta = [];
   let stuGlobalCounter = 0;
@@ -182,13 +183,17 @@ async function seed() {
   for (let pIdx = 0; pIdx < progSpecs.length; pIdx += 1) {
     const prog = progSpecs[pIdx];
     const perDiv = pIdx < 4 ? 30 : 12;
+    const perSem = perDiv / ACTIVE_SEMESTERS.length;
     for (let dIdx = 0; dIdx < divisions.length; dIdx += 1) {
       const division = divisions[dIdx];
       for (let s = 0; s < perDiv; s += 1) {
+        const semIdx = Math.floor(s / perSem);
+        const sInSem = s % perSem;
+        const semester = ACTIVE_SEMESTERS[semIdx];
         const globalIdx = stuGlobalCounter;
         stuGlobalCounter += 1;
         const sapId = `6000422${String(globalIdx + 1).padStart(4, "0")}`;
-        const batch = s < Math.ceil(perDiv / 2) ? `${division}1` : `${division}2`;
+        const batch = sInSem < Math.ceil(perSem / 2) ? `${division}1` : `${division}2`;
         const preset = globalIdx < 4 ? fixedNames[globalIdx] : null;
         const first = FIRST_NAMES[globalIdx % FIRST_NAMES.length];
         const last = LAST_NAMES[Math.floor(globalIdx / FIRST_NAMES.length) % LAST_NAMES.length];
@@ -205,7 +210,7 @@ async function seed() {
           address: `${preset ? preset.area : AREAS[globalIdx % AREAS.length]}, Mumbai`,
         });
 
-        studentMeta.push({ progIdx: pIdx, programmeId: prog._id, division, batch });
+        studentMeta.push({ progIdx: pIdx, programmeId: prog._id, semester, division, batch });
       }
     }
   }
@@ -296,187 +301,170 @@ async function seed() {
     }))
   );
 
-  // 5. Student Academic Records (360)
+  // 5. Student Academic Records (disjoint cohorts across Sem 1, 3, 5)
   await StudentAcademicRecord.insertMany(
     students.map((stu, idx) => ({
       studentId: stu._id,
       programmeId: studentMeta[idx].programmeId,
       academicYear,
-      semester: 3,
+      semester: studentMeta[idx].semester,
       division: studentMeta[idx].division,
       batch: studentMeta[idx].batch,
       status: "ACTIVE",
     }))
   );
 
-  // 6. Subjects: 4 overlapping + 3 unique per programme (12 unique) + 1 inactive old scheme
+  // 6. Subjects: 5 distinct subjects per (programme, semester) across Sem 1, 3, 5 + 1 inactive old scheme
   const [
     dsOld,
     sShared1,
     sShared2,
     sShared3,
     sShared4,
-    csU1, csU2, csU3,
-    itU1, itU2, itU3,
-    aiU1, aiU2, aiU3,
-    dsU1, dsU2, dsU3,
+    csU1,
   ] = await Subject.insertMany([
     { subjectCode: "CS301", syllabusYear: "2023", name: "Data Structures", credits: 4, isElective: false, hasTheory: true, hasLab: true },
     { subjectCode: "CS301", syllabusYear: "2026", name: "Data Structures (2026 Scheme)", credits: 3, isElective: false, hasTheory: true, hasLab: true },
     { subjectCode: "CS302", syllabusYear: "2023", name: "Cloud Computing", credits: 3, isElective: true, hasTheory: true, hasLab: false },
     { subjectCode: "CS303", syllabusYear: "2026", name: "Database Management Systems", credits: 4, isElective: false, hasTheory: true, hasLab: true },
     { subjectCode: "CS305", syllabusYear: "2026", name: "Discrete Mathematics", credits: 3, isElective: false, hasTheory: true, hasLab: false },
-
-    // BTECH_CS unique (3)
     { subjectCode: "CS304", syllabusYear: "2026", name: "Computer Networks", credits: 4, isElective: false, hasTheory: true, hasLab: true },
-    { subjectCode: "CS306", syllabusYear: "2026", name: "Operating Systems", credits: 4, isElective: false, hasTheory: true, hasLab: true },
-    { subjectCode: "CS307", syllabusYear: "2026", name: "Compiler Design", credits: 3, isElective: false, hasTheory: true, hasLab: false },
-
-    // BTECH_IT unique (3)
-    { subjectCode: "IT301", syllabusYear: "2026", name: "Web Engineering", credits: 4, isElective: false, hasTheory: true, hasLab: true },
-    { subjectCode: "IT302", syllabusYear: "2026", name: "Information Security", credits: 3, isElective: false, hasTheory: true, hasLab: false },
-    { subjectCode: "IT303", syllabusYear: "2026", name: "Software Architecture", credits: 4, isElective: false, hasTheory: true, hasLab: true },
-
-    // BTECH_AI unique (3)
-    { subjectCode: "AI301", syllabusYear: "2026", name: "Machine Learning", credits: 4, isElective: false, hasTheory: true, hasLab: true },
-    { subjectCode: "AI302", syllabusYear: "2026", name: "Deep Learning", credits: 4, isElective: false, hasTheory: true, hasLab: true },
-    { subjectCode: "AI303", syllabusYear: "2026", name: "Natural Language Processing", credits: 3, isElective: false, hasTheory: true, hasLab: false },
-
-    // BTECH_DS unique (3)
-    { subjectCode: "DS301", syllabusYear: "2026", name: "Statistical Modeling", credits: 3, isElective: false, hasTheory: true, hasLab: false },
-    { subjectCode: "DS302", syllabusYear: "2026", name: "Big Data Analytics", credits: 4, isElective: false, hasTheory: true, hasLab: true },
-    { subjectCode: "DS303", syllabusYear: "2026", name: "Data Visualization", credits: 4, isElective: false, hasTheory: true, hasLab: true },
   ]);
 
-  const extraUniqueSpecs = [];
   const TOPIC_NAMES = [
-    "Algorithms & Complexity", "Software Testing", "Distributed Systems",
-    "Quantum Computing", "Computer Vision", "Financial Econometrics",
-    "Operations Research", "Digital Marketing", "Supply Chain Systems",
-    "Ethical Hacking", "Network Forensics", "Embedded Systems",
-    "Autonomous Control", "Predictive Modeling", "Corporate Finance",
-    "UI/UX Engineering", "Big Data Pipelines", "Edge Computing",
-    "Media Ethics", "Broadcast Production", "Thermodynamics",
-    "Structural Analysis", "Business Law", "Brand Strategy",
+    "Programming Fundamentals", "Digital Logic", "Linear Algebra", "Communication Skills", "Engineering Physics",
+    "Algorithms & Complexity", "Software Testing", "Distributed Systems", "Quantum Computing", "Computer Vision",
+    "Financial Econometrics", "Operations Research", "Digital Marketing", "Supply Chain Systems", "Ethical Hacking",
+    "Network Forensics", "Embedded Systems", "Autonomous Control", "Predictive Modeling", "Corporate Finance",
+    "UI/UX Engineering", "Big Data Pipelines", "Edge Computing", "Media Ethics", "Broadcast Production",
+    "Thermodynamics", "Structural Analysis", "Business Law", "Brand Strategy", "Cloud Native Architecture",
   ];
-  for (let pIdx = 4; pIdx < progSpecs.length; pIdx += 1) {
-    const prefix = progSpecs[pIdx].code.replace(/[^A-Z]/g, "").slice(0, 4);
-    for (let u = 1; u <= 3; u += 1) {
-      extraUniqueSpecs.push({
-        subjectCode: `${prefix}${300 + pIdx * 3 + u}`,
-        syllabusYear: "2026",
-        name: `${TOPIC_NAMES[(pIdx + u) % TOPIC_NAMES.length]} (${progSpecs[pIdx].code})`,
-        credits: u === 2 ? 3 : 4,
-        isElective: u === 3,
-        hasTheory: true,
-        hasLab: u !== 2,
-      });
+
+  const generatedSpecs = [];
+  const generatedMapKeys = [];
+  for (let pIdx = 0; pIdx < progSpecs.length; pIdx += 1) {
+    const progCode = progSpecs[pIdx].code;
+    const prefix = progCode.replace(/[^A-Z]/g, "");
+    for (const sem of [1, 3, 5]) {
+      if (pIdx === 0 && sem === 3) continue;
+      for (let k = 0; k < 5; k += 1) {
+        const topic = TOPIC_NAMES[(pIdx * 5 + sem * 3 + k) % TOPIC_NAMES.length];
+        generatedSpecs.push({
+          subjectCode: `${prefix}-${sem}0${k + 1}`,
+          syllabusYear: "2026",
+          name: `${topic} (${progCode} Sem ${sem})`,
+          credits: k % 2 === 0 ? 4 : 3,
+          isElective: k === 4,
+          hasTheory: true,
+          hasLab: k < 3,
+        });
+        generatedMapKeys.push(`${pIdx}:${sem}`);
+      }
     }
   }
-  const extraUniqueSubjects = await Subject.insertMany(extraUniqueSpecs);
+  const generatedSubjects = await Subject.insertMany(generatedSpecs);
 
-  const sharedSubjects = [sShared1, sShared2, sShared3, sShared4];
-  const uniqueByProg = [
-    [csU1, csU2, csU3],
-    [itU1, itU2, itU3],
-    [aiU1, aiU2, aiU3],
-    [dsU1, dsU2, dsU3],
-  ];
-  for (let pIdx = 4; pIdx < progSpecs.length; pIdx += 1) {
-    const base = (pIdx - 4) * 3;
-    uniqueByProg.push(extraUniqueSubjects.slice(base, base + 3));
+  const subjectsByProgSem = new Map();
+  subjectsByProgSem.set("0:3", [sShared1, sShared2, sShared3, sShared4, csU1]);
+  for (let idx = 0; idx < generatedSubjects.length; idx += 1) {
+    const key = generatedMapKeys[idx];
+    if (!subjectsByProgSem.has(key)) subjectsByProgSem.set(key, []);
+    subjectsByProgSem.get(key).push(generatedSubjects[idx]);
   }
 
-  // 7. Subject Offerings (7 active per programme = 28 active + 1 inactive)
-  const semesterStartDate = new Date("2026-07-01T00:00:00Z");
-  const semesterEndDate = new Date("2026-12-24T18:29:59Z");
+  // 7. Subject Offerings (5 active per (programme, semester) = 360 active + 1 inactive)
+  const semesterStartDate = new Date("2026-10-01T00:00:00Z");
+  const semesterEndDate = new Date("2027-03-31T23:59:59Z");
 
   const offerings = [
     { subjectId: dsOld._id, programmeId: programmes[0]._id, academicYear, semester: 3, semesterStartDate, semesterEndDate, isActive: false },
   ];
   for (let pIdx = 0; pIdx < programmes.length; pIdx += 1) {
-    const progSubjects = [...sharedSubjects, ...uniqueByProg[pIdx]];
-    for (const sub of progSubjects) {
-      offerings.push({
-        subjectId: sub._id,
-        programmeId: programmes[pIdx]._id,
-        academicYear,
-        semester: 3,
-        semesterStartDate,
-        semesterEndDate,
-        isActive: true,
-      });
+    for (const sem of [1, 3, 5]) {
+      const semSubjects = subjectsByProgSem.get(`${pIdx}:${sem}`) || [];
+      for (const sub of semSubjects) {
+        offerings.push({
+          subjectId: sub._id,
+          programmeId: programmes[pIdx]._id,
+          academicYear,
+          semester: sem,
+          semesterStartDate,
+          semesterEndDate,
+          isActive: true,
+        });
+      }
     }
   }
   await SubjectOffering.insertMany(offerings);
 
-  // 8. Subject Allocations (across all 4 programmes & 20 teachers)
+  // 8. Subject Allocations (each programme's 5 teachers teach all 3 semesters, different subjects)
   const allocations = [];
   for (let pIdx = 0; pIdx < programmes.length; pIdx += 1) {
     const prog = programmes[pIdx];
     const progFaculty = faculty.slice(pIdx * 5, pIdx * 5 + 5);
-    const progSubjects = [...sharedSubjects, ...uniqueByProg[pIdx]];
 
-    for (let sIdx = 0; sIdx < progSubjects.length; sIdx += 1) {
-      const sub = progSubjects[sIdx];
-      for (let dIdx = 0; dIdx < divisions.length; dIdx += 1) {
-        const div = divisions[dIdx];
-        // Keep Prof. R. Verma (progFaculty[1]) on BTECH_CS CS301 Div A (ALL, A1, A2) & CS305 Div B
-        let teacher = progFaculty[(sIdx + dIdx) % 5];
-        if (pIdx === 0 && sub._id.equals(sShared1._id) && div === "A") teacher = prof;
-        if (pIdx === 0 && sub._id.equals(sShared4._id) && div === "B") teacher = prof;
+    for (const sem of [1, 3, 5]) {
+      const semSubjects = subjectsByProgSem.get(`${pIdx}:${sem}`) || [];
+      for (let sIdx = 0; sIdx < semSubjects.length; sIdx += 1) {
+        const sub = semSubjects[sIdx];
+        for (let dIdx = 0; dIdx < divisions.length; dIdx += 1) {
+          const div = divisions[dIdx];
+          let teacher = progFaculty[(sIdx + dIdx) % 5];
+          if (pIdx === 0 && sem === 3 && sub._id.equals(sShared1._id) && div === "A") teacher = prof;
+          if (pIdx === 0 && sem === 3 && sub._id.equals(sShared4._id) && div === "B") teacher = prof;
 
-        allocations.push({
-          programmeId: prog._id,
-          teacherId: teacher._id,
-          subjectId: sub._id,
-          academicYear,
-          semester: 3,
-          division: div,
-          batch: null,
-          type: "Theory",
-        });
-
-        if (sub.hasLab && dIdx === 0) {
           allocations.push({
             programmeId: prog._id,
             teacherId: teacher._id,
             subjectId: sub._id,
             academicYear,
-            semester: 3,
+            semester: sem,
             division: div,
-            batch: `${div}1`,
-            type: "Lab",
+            batch: null,
+            type: "Theory",
           });
-          allocations.push({
-            programmeId: prog._id,
-            teacherId: teacher._id,
-            subjectId: sub._id,
-            academicYear,
-            semester: 3,
-            division: div,
-            batch: `${div}2`,
-            type: "Lab",
-          });
+
+          if (sub.hasLab && dIdx === 0) {
+            allocations.push({
+              programmeId: prog._id,
+              teacherId: teacher._id,
+              subjectId: sub._id,
+              academicYear,
+              semester: sem,
+              division: div,
+              batch: `${div}1`,
+              type: "Lab",
+            });
+            allocations.push({
+              programmeId: prog._id,
+              teacherId: teacher._id,
+              subjectId: sub._id,
+              academicYear,
+              semester: sem,
+              division: div,
+              batch: `${div}2`,
+              type: "Lab",
+            });
+          }
         }
       }
     }
   }
   const createdAllocations = await SubjectAllocation.insertMany(allocations);
 
-  // 9. Student Enrollments (all 7 subjects per student)
+  // 9. Student Enrollments (5 subjects per student in their assigned semester)
   const enrollments = [];
   for (let i = 0; i < students.length; i += 1) {
     const stu = students[i];
     const meta = studentMeta[i];
-    const progSubjects = [...sharedSubjects, ...uniqueByProg[meta.progIdx]];
-    for (const sub of progSubjects) {
+    const semSubjects = subjectsByProgSem.get(`${meta.progIdx}:${meta.semester}`) || [];
+    for (const sub of semSubjects) {
       enrollments.push({
         studentId: stu._id,
         subjectId: sub._id,
         programmeId: meta.programmeId,
         academicYear,
-        semester: 3,
+        semester: meta.semester,
         division: meta.division,
         batch: sub.hasLab ? meta.batch : null,
         enrollmentType: sub.isElective ? "ELECTIVE" : "REGULAR",
@@ -487,20 +475,20 @@ async function seed() {
     await StudentEnrollment.insertMany(enrollments.slice(i, i + 1000));
   }
 
-  // 10. Attendance Sessions (Dec 17 for testQueries + 15 lectures per allocation across Jul-Oct 2026)
+  // 10. Attendance Sessions
   const rosterMap = new Map();
   for (let i = 0; i < students.length; i += 1) {
     const m = studentMeta[i];
-    const kAll = `${m.programmeId}:${m.division}:ALL`;
-    const kBatch = `${m.programmeId}:${m.division}:${m.batch}`;
+    const kAll = `${m.programmeId}:${m.semester}:${m.division}:ALL`;
+    const kBatch = `${m.programmeId}:${m.semester}:${m.division}:${m.batch}`;
     if (!rosterMap.has(kAll)) rosterMap.set(kAll, []);
     if (!rosterMap.has(kBatch)) rosterMap.set(kBatch, []);
     rosterMap.get(kAll).push(students[i]);
     rosterMap.get(kBatch).push(students[i]);
   }
 
-  const csDivA = rosterMap.get(`${programmes[0]._id}:A:ALL`);
-  const csBatchA1 = rosterMap.get(`${programmes[0]._id}:A:A1`);
+  const csDivA = rosterMap.get(`${programmes[0]._id}:3:A:ALL`);
+  const csBatchA1 = rosterMap.get(`${programmes[0]._id}:3:A:A1`);
 
   const sessions = [
     {
@@ -537,18 +525,19 @@ async function seed() {
     },
   ];
 
-  const jul1Ms = new Date("2026-07-01T02:30:00Z").getTime();
+  const oct1Ms = new Date("2026-10-01T02:30:00Z").getTime();
   const oneDayMs = 24 * 60 * 60 * 1000;
 
   for (let aIdx = 0; aIdx < allocations.length; aIdx += 1) {
     const alloc = allocations[aIdx];
-    const roster = rosterMap.get(`${alloc.programmeId}:${alloc.division}:${alloc.batch || "ALL"}`) || [];
+    const roster =
+      rosterMap.get(`${alloc.programmeId}:${alloc.semester}:${alloc.division}:${alloc.batch || "ALL"}`) || [];
     const hours = alloc.type === "Lab" ? 2 : 1;
 
-    for (let lec = 0; lec < 8; lec += 1) {
-      const dayOffset = lec * 12 + (aIdx % 6);
+    for (let lec = 0; lec < 4; lec += 1) {
+      const dayOffset = lec * 14 + (aIdx % 7);
       const slotMinutes = (aIdx % 12) * 30;
-      const startTime = new Date(jul1Ms + dayOffset * oneDayMs + slotMinutes * 60 * 1000);
+      const startTime = new Date(oct1Ms + dayOffset * oneDayMs + slotMinutes * 60 * 1000);
       const endTime = new Date(startTime.getTime() + hours * 60 * 60 * 1000);
 
       sessions.push({
@@ -557,12 +546,12 @@ async function seed() {
         markedBy: alloc.teacherId,
         programmeId: alloc.programmeId,
         academicYear,
-        semester: 3,
+        semester: alloc.semester,
         division: alloc.division,
         batch: alloc.batch,
         type: alloc.type,
         hours,
-        isExtra: lec === 7,
+        isExtra: lec === 3,
         startTime,
         endTime,
         records: roster.map((s, sIdx) => {

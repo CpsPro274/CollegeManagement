@@ -12,6 +12,18 @@ _Avoid_: Exam slot, test booking, quiz event
 The specific division and optional batch within a programme to which a **Scheduled Test** applies.
 _Avoid_: Class group, student bucket
 
+**Semester Cohort**:
+The disjoint set of active students enrolled in a specific semester of a programme's active cycle (for example, Semester 1, 3, or 5).
+_Avoid_: Semester batch, year group
+
+**Subject Offering**:
+The activation of a **Subject** for a specific programme, academic year, and semester within a bounded start and end date window.
+_Avoid_: Course instance, semester subject
+
+**Subject Allocation**:
+The assignment of a faculty member to teach a specific **Subject Offering** for a given division and optional batch (Theory or Lab).
+_Avoid_: Teacher mapping, class assignment
+
 **Test Notification**:
 An alert delivered to each active student in the **Target Cohort** when a **Scheduled Test** is created, rescheduled, or cancelled.
 _Avoid_: Alert message, push ping

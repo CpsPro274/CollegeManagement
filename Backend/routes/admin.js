@@ -1297,6 +1297,185 @@ router.post(
     }
 
     const historyAcademicYear = nextAcademicYear || currentAcademicYear;
+    let newStart;
+    let newEnd;
+    if (body.semesterStartDate || body.semesterEndDate) {
+      newStart = body.semesterStartDate ? new Date(body.semesterStartDate) : new Date();
+      newEnd = body.semesterEndDate ? new Date(body.semesterEndDate) : null;
+      if (
+        Number.isNaN(newStart.getTime()) ||
+        !newEnd ||
+        Number.isNaN(newEnd.getTime()) ||
+        newEnd <= newStart
+      ) {
+        return res.status(400).json({
+          message: "semesterEndDate must be a valid date after semesterStartDate",
+        });
+      }
+    } else {
+      newStart = new Date();
+      newStart.setHours(0, 0, 0, 0);
+      const latestOffering = await SubjectOffering.findOne({
+        programmeId: programme._id,
+        isDeleted: { $ne: true },
+      })
+        .sort({ semesterEndDate: -1 })
+        .select("semesterStartDate semesterEndDate")
+        .lean();
+      const prevDur =
+        latestOffering?.semesterStartDate && latestOffering?.semesterEndDate
+          ? new Date(latestOffering.semesterEndDate).getTime() -
+            new Date(latestOffering.semesterStartDate).getTime()
+          : 0;
+      const durationMs = prevDur > 0 ? prevDur : 180 * 24 * 60 * 60 * 1000;
+      newEnd = new Date(newStart.getTime() + durationMs);
+      newEnd.setHours(23, 59, 59, 999);
+    }
+
+    let offeringsUpdated = 0;
+    let offeringsCreated = 0;
+    let allocationsCreated = 0;
+
+    for (const nextSem of nextSemesters) {
+      const prevSem = nextSem === 1 ? totalSemesters : nextSem - 1;
+      const updRes = await SubjectOffering.updateMany(
+        {
+          programmeId: programme._id,
+          academicYear: historyAcademicYear,
+          semester: nextSem,
+          isDeleted: { $ne: true },
+        },
+        {
+          $set: {
+            semesterStartDate: newStart,
+            semesterEndDate: newEnd,
+            isActive: true,
+          },
+        }
+      );
+      offeringsUpdated += updRes.modifiedCount ?? 0;
+
+      const existingCount = await SubjectOffering.countDocuments({
+        programmeId: programme._id,
+        academicYear: historyAcademicYear,
+        semester: nextSem,
+        isDeleted: { $ne: true },
+      });
+
+      if (existingCount === 0) {
+        const sourceOfferings = await SubjectOffering.find({
+          programmeId: programme._id,
+          academicYear: currentAcademicYear,
+          semester: prevSem,
+          isDeleted: { $ne: true },
+        }).lean();
+
+        const fallbackOfferings = sourceOfferings.length
+          ? sourceOfferings
+          : await SubjectOffering.find({
+              programmeId: programme._id,
+              semester: prevSem,
+              isDeleted: { $ne: true },
+            }).lean();
+
+        const seenSubj = new Set();
+        const newOfferingDocs = [];
+        for (const src of fallbackOfferings) {
+          const sid = String(src.subjectId);
+          if (seenSubj.has(sid)) continue;
+          seenSubj.add(sid);
+          newOfferingDocs.push({
+            subjectId: src.subjectId,
+            programmeId: programme._id,
+            academicYear: historyAcademicYear,
+            semester: nextSem,
+            semesterStartDate: newStart,
+            semesterEndDate: newEnd,
+            isActive: true,
+          });
+        }
+        if (newOfferingDocs.length) {
+          const inserted = await SubjectOffering.insertMany(newOfferingDocs, { ordered: false }).catch(
+            (e) => e.insertedDocs || []
+          );
+          offeringsCreated += inserted.length;
+        }
+      }
+
+      const existingAllocCount = await SubjectAllocation.countDocuments({
+        programmeId: programme._id,
+        academicYear: historyAcademicYear,
+        semester: nextSem,
+        isDeleted: { $ne: true },
+      });
+      if (existingAllocCount === 0) {
+        const srcAllocs = await SubjectAllocation.find({
+          programmeId: programme._id,
+          academicYear: currentAcademicYear,
+          semester: prevSem,
+          isDeleted: { $ne: true },
+        }).lean();
+        if (srcAllocs.length) {
+          const newAllocDocs = srcAllocs.map((a) => ({
+            teacherId: a.teacherId,
+            subjectId: a.subjectId,
+            programmeId: programme._id,
+            academicYear: historyAcademicYear,
+            semester: nextSem,
+            division: a.division,
+            batch: a.batch || null,
+            type: a.type,
+          }));
+          const insertedAllocs = await SubjectAllocation.insertMany(newAllocDocs, {
+            ordered: false,
+          }).catch((e) => e.insertedDocs || []);
+          allocationsCreated += insertedAllocs.length;
+        }
+      }
+
+      const existingEnrollCount = await StudentEnrollment.countDocuments({
+        programmeId: programme._id,
+        academicYear: historyAcademicYear,
+        semester: nextSem,
+        isDeleted: { $ne: true },
+      });
+      if (existingEnrollCount === 0) {
+        const activeRecords = await StudentAcademicRecord.find({
+          programmeId: programme._id,
+          semester: nextSem,
+          status: "ACTIVE",
+          isDeleted: { $ne: true },
+        })
+          .select("studentId")
+          .lean();
+        const semOfferings = await SubjectOffering.find({
+          programmeId: programme._id,
+          academicYear: historyAcademicYear,
+          semester: nextSem,
+          isActive: true,
+          isDeleted: { $ne: true },
+        })
+          .select("subjectId")
+          .lean();
+        if (activeRecords.length && semOfferings.length) {
+          const enrollDocs = [];
+          for (const rec of activeRecords) {
+            for (const off of semOfferings) {
+              enrollDocs.push({
+                studentId: rec.studentId,
+                subjectId: off.subjectId,
+                programmeId: programme._id,
+                academicYear: historyAcademicYear,
+                semester: nextSem,
+                enrollmentType: "REGULAR",
+              });
+            }
+          }
+          await StudentEnrollment.insertMany(enrollDocs, { ordered: false }).catch(() => {});
+        }
+      }
+    }
+
     programme.activeSemesters = nextSemesters;
     if (nextAcademicYear) {
       programme.currentAcademicYear = nextAcademicYear;
@@ -1320,6 +1499,11 @@ router.post(
       currentAcademicYear: programme.currentAcademicYear || historyAcademicYear,
       promotedCount,
       passedOutCount,
+      offeringsUpdated,
+      offeringsCreated,
+      allocationsCreated,
+      semesterStartDate: newStart,
+      semesterEndDate: newEnd,
     });
 
     return res.json({
@@ -1330,6 +1514,11 @@ router.post(
       currentAcademicYear: programme.currentAcademicYear || historyAcademicYear,
       promotedCount,
       passedOutCount,
+      offeringsUpdated,
+      offeringsCreated,
+      allocationsCreated,
+      semesterStartDate: newStart,
+      semesterEndDate: newEnd,
       semesterHistory: programme.semesterHistory,
     });
   } catch (err) {
@@ -2119,11 +2308,18 @@ router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hiera
     const tier = String(req.query.tier || "root").trim();
     const parentId = req.query.parentId ? String(req.query.parentId).trim() : "";
     const academicYear = req.query.academicYear ? String(req.query.academicYear).trim() : "";
-    const pagination = parsePagination(req.query, 50, 50);
-    if (pagination.error) {
-      return res.status(400).json({ message: pagination.error });
+    const { limit, error: limitError } = parseCursorLimit(req.query, 50, 50);
+    if (limitError) {
+      return res.status(400).json({ message: limitError });
     }
-    const { limit, skip } = pagination;
+    let skip = 0;
+    if (req.query.skip !== undefined && req.query.skip !== "") {
+      const rawSkip = String(req.query.skip).trim();
+      if (!/^\d+$/.test(rawSkip)) {
+        return res.status(400).json({ message: "skip must be a non-negative integer" });
+      }
+      skip = Number(rawSkip);
+    }
     const activeFilter = { isDeleted: { $ne: true } };
 
     if (tier === "root") {

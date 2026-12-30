@@ -69,6 +69,75 @@ function sanitizeMeta(meta) {
   return sanitizeValue(meta, 0);
 }
 
+const USE_COLOR = Boolean(process.stdout.isTTY) && !process.env.NO_COLOR;
+const ANSI = {
+  reset: "\x1b[0m",
+  dim: "\x1b[2m",
+  red: "\x1b[31m",
+  green: "\x1b[32m",
+  yellow: "\x1b[33m",
+  cyan: "\x1b[36m",
+  magenta: "\x1b[35m",
+};
+
+function paint(color, text) {
+  return USE_COLOR ? `${ANSI[color]}${text}${ANSI.reset}` : text;
+}
+
+function formatTime(isoTs) {
+  return isoTs.slice(11, 23);
+}
+
+function formatMetaValue(val) {
+  if (val === null || val === undefined) return String(val);
+  if (typeof val === "string") return /\s/.test(val) ? JSON.stringify(val) : val;
+  if (typeof val === "number" || typeof val === "boolean") return String(val);
+  return JSON.stringify(val);
+}
+
+function formatConsoleLine(ts, level, message, cleanMeta) {
+  const levelUpper = level.toUpperCase().padEnd(5);
+  const levelColor = level === "error" ? "red" : level === "warn" ? "yellow" : "cyan";
+  const isAudit = message.startsWith("AUDIT ");
+  const header = `${paint("dim", formatTime(ts))} ${paint(isAudit ? "magenta" : levelColor, levelUpper)} ${message}`;
+
+  if (!cleanMeta) return header;
+
+  const stacks = [];
+  const parts = [];
+  const { status, durationMs, requestId, sapId, role, adminType, userId, ip, userAgent, errorMessage, ...rest } =
+    cleanMeta;
+
+  if (status !== undefined) {
+    const sColor = status >= 500 ? "red" : status >= 400 ? "yellow" : "green";
+    parts.push(paint(sColor, String(status)));
+  }
+  if (durationMs !== undefined) parts.push(paint("dim", `${durationMs}ms`));
+  if (sapId || role) {
+    const actor = [sapId, adminType || role].filter(Boolean).join(":");
+    parts.push(actor);
+  } else if (userId) {
+    parts.push(`user=${userId}`);
+  }
+  if (requestId) parts.push(paint("dim", `req=${requestId}`));
+  if (errorMessage) parts.push(paint("red", `err=${JSON.stringify(errorMessage)}`));
+  if (level !== "info" && ip) parts.push(`ip=${ip}`);
+  // Keep userAgent in file logs only; it adds noise on every console line.
+  void userAgent;
+
+  for (const [k, v] of Object.entries(rest)) {
+    if (v && typeof v === "object" && !Array.isArray(v) && v.stack) {
+      parts.push(paint("red", `${k}=${JSON.stringify(v.message || v.name || "Error")}`));
+      stacks.push(v.stack);
+    } else {
+      parts.push(`${k}=${formatMetaValue(v)}`);
+    }
+  }
+
+  const summary = parts.length ? `${header} ${paint("dim", "|")} ${parts.join(" ")}` : header;
+  return stacks.length ? `${summary}\n${stacks.join("\n")}` : summary;
+}
+
 function writeLog(level, message, meta) {
   const ts = new Date().toISOString();
   const cleanMeta = sanitizeMeta(meta);
@@ -79,9 +148,7 @@ function writeLog(level, message, meta) {
     ...(cleanMeta ? { meta: cleanMeta } : {}),
   };
 
-  const consoleLine = `[${ts}] ${level.toUpperCase()} ${message}${
-    cleanMeta ? " " + JSON.stringify(cleanMeta) : ""
-  }`;
+  const consoleLine = formatConsoleLine(ts, level, message, cleanMeta);
 
   if (level === "error") {
     console.error(consoleLine);

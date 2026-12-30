@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import TimetableUploadModal from "../components/TimetableUploadModal";
 import { PORTALS, PORTAL_LABELS, canAnyInPortal, canInPortal } from "../utils/rbac";
+import "./AdminHierarchy.css";
 import "./AdminPage.css";
 
 const TABS = [
@@ -541,19 +542,16 @@ function buildPayload(tab, mode, data, user) {
   return {};
 }
 
+function resolveEntity(val, list) {
+  if (!val) return null;
+  const id = typeof val === "object" ? val._id : val;
+  return list.find((x) => x._id === id) || (typeof val === "object" ? val : null);
+}
+
 function getProgrammeHierarchy(item, lookups) {
-  const collegeId = item.collegeId?._id || item.collegeId;
-  const collegeObj =
-    (typeof item.collegeId === "object" && item.collegeId) ||
-    lookups.colleges.find((c) => c._id === collegeId);
-  const instId = collegeObj?.institutionId?._id || collegeObj?.institutionId;
-  const instObj =
-    (typeof collegeObj?.institutionId === "object" && collegeObj.institutionId) ||
-    lookups.institutions.find((i) => i._id === instId);
-  const orgId = instObj?.organizationId?._id || instObj?.organizationId;
-  const orgObj =
-    (typeof instObj?.organizationId === "object" && instObj.organizationId) ||
-    lookups.organizations.find((o) => o._id === orgId);
+  const collegeObj = resolveEntity(item.collegeId, lookups.colleges);
+  const instObj = resolveEntity(collegeObj?.institutionId, lookups.institutions);
+  const orgObj = resolveEntity(instObj?.organizationId, lookups.organizations);
 
   return {
     orgName: orgObj?.organizationCode || orgObj?.name || "SVKM",
@@ -561,6 +559,111 @@ function getProgrammeHierarchy(item, lookups) {
     schoolName: collegeObj?.name || collegeObj?.collegeCode || "School",
     programmeName: item.programmeCode || item.name || "Programme",
   };
+}
+
+function HierarchyTierIcon({ tier }) {
+  if (tier === "org") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
+        <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
+        <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
+        <path d="M10 6h4M10 10h4M10 14h4M10 18h4" />
+      </svg>
+    );
+  }
+  if (tier === "inst") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <rect x="9" y="3" width="6" height="5" rx="1" />
+        <rect x="3" y="16" width="6" height="5" rx="1" />
+        <rect x="15" y="16" width="6" height="5" rx="1" />
+        <path d="M12 8v4M6 16v-4h12v4" />
+      </svg>
+    );
+  }
+  if (tier === "college") {
+    return (
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 21h18M4 10h16M6 10v11M10 10v11M14 10v11M18 10v11M12 3l9 7H3z" />
+      </svg>
+    );
+  }
+  return (
+    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
+      <path d="M6 12v5c3 3 9 3 12 0v-5" />
+    </svg>
+  );
+}
+
+function HierarchyAncestry({ chain }) {
+  if (!chain?.length) return null;
+  return (
+    <div className="hg-drawer-section admin-modal-hierarchy">
+      <span className="hg-section-label">Ancestry chain · root first</span>
+      <div className="hg-ancestry">
+        {chain.map((anc, idx) => (
+          <div
+            key={`${anc.tierKey}:${idx}`}
+            className={`hg-ancestry-row admin-ancestry-row ${idx === chain.length - 1 ? "current" : ""}`}
+            style={{ paddingLeft: `${idx * 14}px` }}
+          >
+            {idx > 0 && <span className="hg-ancestry-arrow">↳</span>}
+            <span className={`hg-ancestry-icon tier-${anc.tierKey}`}>
+              <HierarchyTierIcon tier={anc.tierKey} />
+            </span>
+            <strong>{anc.name}</strong>
+            <small>{anc.tierLabel}</small>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function getItemHierarchyTrail(tab, item, lookups) {
+  if (!item || tab === "organizations" || tab === "subjects") return [];
+
+  const orgNode = (o) =>
+    o ? { tierKey: "org", tierLabel: "Organization", name: o.name || o.organizationCode } : null;
+  const instNode = (i) =>
+    i ? { tierKey: "inst", tierLabel: "Institute", name: i.name || i.institutionCode } : null;
+  const colNode = (c) =>
+    c ? { tierKey: "college", tierLabel: "College", name: c.name || c.collegeCode } : null;
+  const progNode = (p) =>
+    p ? { tierKey: "prog", tierLabel: "Programme", name: p.name || p.programmeCode } : null;
+
+  if (tab === "institutions") {
+    const org = resolveEntity(item.organizationId, lookups.organizations);
+    return [orgNode(org)].filter(Boolean);
+  }
+  if (tab === "colleges") {
+    const inst = resolveEntity(item.institutionId, lookups.institutions);
+    const org = resolveEntity(inst?.organizationId, lookups.organizations);
+    return [orgNode(org), instNode(inst)].filter(Boolean);
+  }
+  if (tab === "programmes") {
+    const col = resolveEntity(item.collegeId, lookups.colleges);
+    const inst = resolveEntity(col?.institutionId, lookups.institutions);
+    const org = resolveEntity(inst?.organizationId, lookups.organizations);
+    return [orgNode(org), instNode(inst), colNode(col)].filter(Boolean);
+  }
+  if (["offerings", "allocations", "academic", "enrollments", "attendance", "ica"].includes(tab)) {
+    const prog = resolveEntity(item.programmeId, lookups.programmes);
+    const col = resolveEntity(prog?.collegeId, lookups.colleges);
+    const inst = resolveEntity(col?.institutionId, lookups.institutions);
+    const org = resolveEntity(inst?.organizationId, lookups.organizations);
+    return [orgNode(org), instNode(inst), colNode(col), progNode(prog)].filter(Boolean);
+  }
+  if (tab === "users") {
+    const prog = resolveEntity(item.programmeId, lookups.programmes);
+    const col = resolveEntity(item.collegeId || prog?.collegeId, lookups.colleges);
+    const inst = resolveEntity(item.institutionId || col?.institutionId, lookups.institutions);
+    const org = resolveEntity(item.organizationId || inst?.organizationId, lookups.organizations);
+    return [orgNode(org), instNode(inst), colNode(col), progNode(prog)].filter(Boolean);
+  }
+  return [];
 }
 
 function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
@@ -1336,8 +1439,13 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
       const promoMsg = promoteStudents
         ? ` Promoted ${res.promotedCount ?? 0} student(s), ${res.passedOutCount ?? 0} passed out.`
         : "";
+      const offCount = (res.offeringsUpdated ?? 0) + (res.offeringsCreated ?? 0);
+      const windowMsg =
+        res.semesterStartDate && res.semesterEndDate
+          ? ` New window: ${String(res.semesterStartDate).slice(0, 10)} to ${String(res.semesterEndDate).slice(0, 10)} (${offCount} offerings).`
+          : "";
       setToast(
-        `Rotated semesters to Sem ${(res.activeSemesters || []).join(", ")}.${promoMsg}`
+        `Rotated semesters to Sem ${(res.activeSemesters || []).join(", ")}.${promoMsg}${windowMsg}`
       );
       refreshAll();
     } catch (err) {
@@ -1348,27 +1456,51 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
   }
 
   async function handleSoftDelete(id) {
-    if (!window.confirm("Soft-delete this record? You can restore it later.")) return;
+    if (!window.confirm("Soft-delete this record? You can restore it later.")) return false;
     setError("");
+    setModalError("");
     setToast("");
     try {
       await apiCall(`${currentTabMeta.endpoint}/${id}`, { method: "DELETE" });
       setToast("Record soft-deleted.");
+      setEditor((prev) => (prev?.id === id ? null : prev));
       refreshAll();
+      return true;
     } catch (err) {
       setError(err.message);
+      setModalError(err.message);
+      return false;
     }
   }
 
   async function handleRestore(id) {
     setError("");
+    setModalError("");
     setToast("");
     try {
       await apiCall(`${currentTabMeta.endpoint}/${id}/restore`, { method: "POST" });
       setToast("Record restored.");
+      setEditor((prev) => (prev?.id === id ? null : prev));
       refreshAll();
+      return true;
     } catch (err) {
       setError(err.message);
+      setModalError(err.message);
+      return false;
+    }
+  }
+
+  function handleCardClick(e, item) {
+    if (!canManageActiveTab) return;
+    if (e.target.closest('button, a, input, select, textarea, summary, [role="switch"]')) return;
+    openEdit(item);
+  }
+
+  function handleCardKeyDown(e, item) {
+    if (!canManageActiveTab || e.target !== e.currentTarget) return;
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openEdit(item);
     }
   }
 
@@ -2313,7 +2445,11 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               return (
                 <div
                   key={item._id}
-                  className={`admin-grid-card ${programmesOnly ? "programs-card" : ""} ${item.isDeleted ? "row-deleted" : ""}`}
+                  className={`admin-grid-card ${programmesOnly ? "programs-card" : ""} ${item.isDeleted ? "row-deleted" : ""} ${canManageActiveTab ? "is-clickable" : ""}`}
+                  onClick={(e) => handleCardClick(e, item)}
+                  onKeyDown={(e) => handleCardKeyDown(e, item)}
+                  tabIndex={canManageActiveTab ? 0 : undefined}
+                  role={canManageActiveTab ? "button" : undefined}
                 >
                   {programmesOnly ? (
                     (() => {
@@ -2694,7 +2830,9 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
         </div>
       )}
 
-      {editor && (
+      {editor && (() => {
+        const modalHierarchy = getItemHierarchyTrail(activeTab, editor.data, lookups);
+        return (
         <div className="admin-modal-backdrop" onClick={closeModals}>
           <form
             className="admin-modal"
@@ -2704,6 +2842,7 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             onClick={(e) => e.stopPropagation()}
             onSubmit={submitEditor}
           >
+            <HierarchyAncestry chain={modalHierarchy} />
             <h2 id="admin-editor-title">
               {editor.mode === "create" ? "Add" : "Edit"} {currentTabMeta.label}
             </h2>
@@ -2721,6 +2860,27 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
               </div>
             )}
             <div className="modal-actions">
+              {editor.mode === "edit" && canManageActiveTab && (
+                !editor.data?.isDeleted ? (
+                  <button
+                    type="button"
+                    className="admin-action-btn danger modal-delete-btn"
+                    onClick={() => handleSoftDelete(editor.id)}
+                    disabled={saving}
+                  >
+                    Delete
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    className="admin-action-btn restore modal-delete-btn"
+                    onClick={() => handleRestore(editor.id)}
+                    disabled={saving}
+                  >
+                    Restore
+                  </button>
+                )
+              )}
               <button
                 type="button"
                 className="admin-action-btn secondary"
@@ -2735,7 +2895,8 @@ function AdminPage({ user, token, onNavigate, programmesOnly = false }) {
             </div>
           </form>
         </div>
-      )}
+        );
+      })()}
 
       {moveModal && (
         <div className="admin-modal-backdrop" onClick={closeModals}>
