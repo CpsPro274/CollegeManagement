@@ -23,12 +23,11 @@ const semesterField = {
   max: 16,
 };
 
-const PORTAL_KEYS = ["student", "faculty", "admin"];
+const PORTAL_KEYS = ["student", "faculty"];
 
 const PORTAL_LABELS = {
   student: "Student Portal",
   faculty: "Faculty Portal",
-  admin: "Admin Portal",
 };
 
 const PORTALS = PORTAL_KEYS.map((key) => ({
@@ -62,18 +61,6 @@ const PORTAL_PERMISSION_KEYS = {
     "notifications:read",
     "notifications:update",
   ],
-  admin: [
-    "users:read",
-    "users:manage",
-    "hierarchy:read",
-    "hierarchy:manage",
-    "rbac:manage",
-    "timetable:read",
-    "timetable:manage",
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-  ],
 };
 
 const PORTAL_PERMISSION_KEY_SETS = Object.fromEntries(
@@ -102,14 +89,7 @@ function inferLegacyPortalsForRole(roleCode, permKey, roleAllKeys = []) {
   if (roleCode === "faculty") {
     return isPermissionAllowedInPortal("faculty", permKey) ? ["faculty"] : [];
   }
-  if (
-    roleCode === "org_admin" ||
-    roleCode === "institute_admin" ||
-    roleCode === "college_admin"
-  ) {
-    return isPermissionAllowedInPortal("admin", permKey) ? ["admin"] : [];
-  }
-  if (roleCode !== "super_admin" && Array.isArray(roleAllKeys) && roleAllKeys.length > 0) {
+  if (Array.isArray(roleAllKeys) && roleAllKeys.length > 0) {
     const covering = PORTAL_KEYS.filter((p) =>
       roleAllKeys.every((k) => isPermissionAllowedInPortal(p, k))
     );

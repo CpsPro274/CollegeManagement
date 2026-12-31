@@ -105,7 +105,7 @@ function formatConsoleLine(ts, level, message, cleanMeta) {
 
   const stacks = [];
   const parts = [];
-  const { status, durationMs, requestId, sapId, role, adminType, userId, ip, userAgent, errorMessage, ...rest } =
+  const { status, durationMs, requestId, sapId, role, userId, ip, userAgent, errorMessage, ...rest } =
     cleanMeta;
 
   if (status !== undefined) {
@@ -114,7 +114,7 @@ function formatConsoleLine(ts, level, message, cleanMeta) {
   }
   if (durationMs !== undefined) parts.push(paint("dim", `${durationMs}ms`));
   if (sapId || role) {
-    const actor = [sapId, adminType || role].filter(Boolean).join(":");
+    const actor = [sapId, role].filter(Boolean).join(":");
     parts.push(actor);
   } else if (userId) {
     parts.push(`user=${userId}`);
@@ -183,7 +183,6 @@ function getRequestContext(req) {
           userId: req.user.userId || req.user.id || req.user._id,
           sapId: req.user.sapId,
           role: req.user.role,
-          ...(req.user.adminType ? { adminType: req.user.adminType } : {}),
         }
       : {}),
   };

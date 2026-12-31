@@ -1,15 +1,13 @@
-export const PORTALS = ["student", "faculty", "admin"];
+export const PORTALS = ["student", "faculty"];
 
 export const PORTAL_LABELS = {
   student: "Student Portal",
   faculty: "Faculty Portal",
-  admin: "Admin Portal",
 };
 
 export const PORTAL_HOME = {
   student: "/",
   faculty: "/",
-  admin: "/admin",
 };
 
 const ROLE_DEFAULT_PERMISSIONS = {
@@ -38,17 +36,6 @@ const ROLE_DEFAULT_PERMISSIONS = {
     "notifications:read",
     "notifications:update",
   ],
-  admin_sub: [
-    "users:read",
-    "users:manage",
-    "hierarchy:read",
-    "hierarchy:manage",
-    "timetable:read",
-    "timetable:manage",
-    "attendance:read",
-    "ica:read",
-    "tests:read",
-  ],
 };
 
 function hasPortalPermissionsMap(user) {
@@ -73,7 +60,7 @@ export function getUserPortals(user) {
   if (Array.isArray(user.portals)) {
     return PORTALS.filter((p) => user.portals.includes(p));
   }
-  const rolePortal = user.role === "admin" ? "admin" : user.role;
+  const rolePortal = user.role;
   return PORTALS.includes(rolePortal) ? [rolePortal] : [];
 }
 
@@ -87,12 +74,6 @@ function getEffectivePermissions(user) {
       Array.isArray(user.portalPermissions[p]) ? user.portalPermissions[p] : []
     );
   }
-  if (user.role === "admin") {
-    if ((user.adminType || "super_admin") === "super_admin") {
-      return "*";
-    }
-    return ROLE_DEFAULT_PERMISSIONS.admin_sub;
-  }
   return ROLE_DEFAULT_PERMISSIONS[user.role] || [];
 }
 
@@ -105,29 +86,19 @@ function getPortalEffectivePermissions(user, portal) {
   if (Array.isArray(user.portals)) {
     if (!user.portals.includes(portal)) return [];
     if (Array.isArray(user.permissions)) return user.permissions;
-    if (user.role === "admin" && (user.adminType || "super_admin") === "super_admin") {
-      return "*";
-    }
-    return ROLE_DEFAULT_PERMISSIONS[portal === "admin" ? "admin_sub" : portal] || [];
+    return ROLE_DEFAULT_PERMISSIONS[portal] || [];
   }
-  const rolePortal = user.role === "admin" ? "admin" : user.role;
+  const rolePortal = user.role;
   if (portal !== rolePortal) return [];
   if (Array.isArray(user.permissions)) return user.permissions;
-  if (user.role === "admin") {
-    return (user.adminType || "super_admin") === "super_admin"
-      ? "*"
-      : ROLE_DEFAULT_PERMISSIONS.admin_sub;
-  }
   return ROLE_DEFAULT_PERMISSIONS[user.role] || [];
 }
 
 function hasPermission(perms, permission) {
-  if (perms === "*") return true;
   return Array.isArray(perms) && perms.includes(permission);
 }
 
 function hasAnyPermission(perms, permissions) {
-  if (perms === "*") return true;
   return Array.isArray(perms) && permissions.some((p) => perms.includes(p));
 }
 

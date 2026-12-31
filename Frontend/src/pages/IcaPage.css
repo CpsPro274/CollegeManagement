@@ -111,10 +111,6 @@
   width: 84px;
 }
 
-.ica-search-input {
-  min-width: 220px;
-}
-
 .ica-table input:disabled,
 .ica-table select:disabled {
   opacity: 0.55;
@@ -182,11 +178,6 @@
 
   .ica-toolbar-controls {
     width: 100%;
-  }
-
-  .ica-search-input {
-    width: 100%;
-    min-width: 0;
   }
 
   .ica-table-wrap {

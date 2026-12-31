@@ -24,7 +24,7 @@ function hasPortalAccess(user, portal) {
 
 /**
  * Express middleware requiring access (at least one permission) in the given portal.
- * @param {"student"|"faculty"|"admin"} portal
+ * @param {"student"|"faculty"} portal
  */
 function requirePortal(portal) {
   return (req, res, next) => {
@@ -40,7 +40,7 @@ function requirePortal(portal) {
 /**
  * Express middleware requiring a single permission key, optionally scoped to a specific portal.
  * @param {string} key
- * @param {"student"|"faculty"|"admin"} [portal]
+ * @param {"student"|"faculty"} [portal]
  */
 function requirePermission(key, portal) {
   return (req, res, next) => {
@@ -59,7 +59,7 @@ function requirePermission(key, portal) {
 /**
  * Express middleware requiring at least one of the given permission keys, optionally scoped to a portal.
  * @param {string[]} keys
- * @param {"student"|"faculty"|"admin"} [portal]
+ * @param {"student"|"faculty"} [portal]
  */
 function requireAnyPermission(keys, portal) {
   const list = Array.isArray(keys) ? keys : [keys];

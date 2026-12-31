@@ -1,6 +1,6 @@
 # SVKM Academic Portal
 
-Full-stack academic management portal with role-based workspaces for **Students**, **Faculty**, and **Administrators**, featuring attendance tracking, ICA grading, weekly timetables, an academic calendar, online proctored quizzes, real-time SSE notifications, and dynamic RBAC.
+Full-stack academic management portal with role-based workspaces for **Students** and **Faculty**, featuring attendance tracking, ICA grading, weekly timetables, an academic calendar, online proctored quizzes, real-time SSE notifications, and dynamic RBAC.
 
 ## Tech Stack
 
@@ -13,7 +13,6 @@ Full-stack academic management portal with role-based workspaces for **Students*
 - **Unified Authentication & Security:** SAP ID login with math captcha, JWT with `tokenVersion` revocation, per-IP rate limiting on auth endpoints, and 30-second OTP password reset via SMTP (`nodemailer`) or dev console fallback.
 - **Student Portal:** Hour-weighted overall and per-subject attendance (Theory/Lab split), lecture-by-lecture logs, ICA marks, weekly timetable, academic calendar, timed online MCQ quizzes, and real-time notifications.
 - **Faculty Portal:** Subject allocations, class rosters, lecture attendance marking & editing, `< 75%` defaulter reports, bulk ICA mark entry (`0.5` step validation), MCQ question bank (with CSV import), test/quiz scheduling & publishing, and quiz results/attendance sync.
-- **Admin Portal:** Hierarchical multi-tenant scoping (`super_admin`, `org_admin`, `institute_admin`, `college_admin`) across Organizations, Institutions, Colleges, Programmes, Subjects, Offerings, Allocations, Academic Records, Enrollments, Attendance, and ICA — with soft-delete/restore, bulk CSV timetable upload with conflict detection, SVG Relationship Graph, Hierarchy Explorer, and RBAC management.
 
 ## Project Structure
 
@@ -23,10 +22,9 @@ SVKM/
 │   ├── server.js              # Express app, security headers, rate limiters, API routes
 │   ├── initDb.js              # Syncs Mongoose indexes across all 20 models
 │   ├── seed.js                # Resets & seeds sample academic data (dev only)
-│   ├── seedAdmins.js          # Idempotently syncs tiered admin accounts
-│   ├── middleware/            # auth, rbac, adminScope
+│   ├── middleware/            # auth, rbac
 │   ├── models/                # 20 Mongoose schemas + RBAC constants
-│   ├── routes/                # auth, faculty, student, admin, events (SSE), rbac
+│   ├── routes/                # auth, faculty, student, events (SSE)
 │   ├── scripts/               # seedRbac.js, seedNewSemester.js
 │   ├── tests/                 # Playwright E2E specs
 │   └── utils/                 # logger, mailer, quizHelpers, rbacCache, sseBus
@@ -34,8 +32,8 @@ SVKM/
 │   ├── vite.config.js         # Proxies /api to http://localhost:5000
 │   └── src/
 │       ├── App.jsx            # Routing, session restore, theme state
-│       ├── components/        # AppShell, Charts, Quiz & Timetable modals
-│       ├── pages/             # Login, ResetPassword, Profile, Dashboards, Calendar, ICA, Admin views
+│       ├── components/        # AppShell, Charts, Quiz modals
+│       ├── pages/             # Login, ResetPassword, Profile, Dashboards, Calendar, ICA
 │       └── utils/             # rbac, sse, userLevel
 └── .gitignore
 ```
@@ -72,7 +70,6 @@ PLAYWRIGHT_BASE_URL=http://localhost:5173
 PLAYWRIGHT_API_URL=http://localhost:5000
 STUDENT_TOKEN=
 FACULTY_TOKEN=
-ADMIN_TOKEN=
 ```
 
 > `JWT_SECRET` must be at least 32 characters when `NODE_ENV=production`. Set `ALLOW_DEV_OTP=true` only in `NODE_ENV=development` to log OTPs to the server console when SMTP is not configured.

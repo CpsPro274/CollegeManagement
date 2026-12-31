@@ -12,7 +12,6 @@ function getToken(...names) {
 
 const STUDENT_TOKEN = getToken("STUDENT_TOKEN", "STUDENT_JWT", "JWT_STUDENT");
 const FACULTY_TOKEN = getToken("FACULTY_TOKEN", "FACULTY_JWT", "JWT_FACULTY");
-const ADMIN_TOKEN = getToken("ADMIN_TOKEN", "ADMIN_JWT", "JWT_ADMIN");
 
 async function authenticateSession(page, token) {
   await page.addInitScript((jwt) => {
@@ -22,17 +21,16 @@ async function authenticateSession(page, token) {
 
 test.describe("End-to-End Functional Verification", () => {
   test.skip(
-    !STUDENT_TOKEN || !FACULTY_TOKEN || !ADMIN_TOKEN,
-    "Set STUDENT_TOKEN, FACULTY_TOKEN, and ADMIN_TOKEN in .env"
+    !STUDENT_TOKEN || !FACULTY_TOKEN,
+    "Set STUDENT_TOKEN and FACULTY_TOKEN in .env"
   );
 
-  test("Faculty marks & updates attendance, Student sees it, Admin cleans up", async ({
+  test("Faculty marks & updates attendance, Student sees it", async ({
     request,
     page,
   }) => {
     const facHeaders = { Authorization: `Bearer ${FACULTY_TOKEN}` };
     const stuHeaders = { Authorization: `Bearer ${STUDENT_TOKEN}` };
-    const admHeaders = { Authorization: `Bearer ${ADMIN_TOKEN}` };
 
     const allocRes = await request.get(`${API_BASE}/api/faculty/allocations`, {
       headers: facHeaders,
@@ -161,63 +159,10 @@ test.describe("End-to-End Functional Verification", () => {
     }
   });
 
-    test("Admin creates RBAC role, saves permissions via UI, verifies API, and deletes role", async ({
-    page,
+  test("Session and profile APIs respond cleanly for all roles", async ({
     request,
   }) => {
-    const admHeaders = { Authorization: `Bearer ${ADMIN_TOKEN}` };
-    const roleName = `E2E Role ${Date.now().toString().slice(-5)}`;
-    let createdRoleId = "";
-
-    try {
-      await authenticateSession(page, ADMIN_TOKEN);
-      await page.goto("/admin");
-      await page.locator(".admin-stat-chip", { hasText: "Roles & Permissions" }).first().click();
-
-      // Create role via UI modal
-      await page.getByRole("button", { name: /\+ new role/i }).click();
-      await page.getByLabel(/role name/i).fill(roleName);
-      await page.getByRole("button", { name: /create role/i }).click();
-
-      await expect(page.locator(".admin-alert.success")).toBeVisible();
-
-      // Locate created role via API
-      const rolesRes = await request.get(`${API_BASE}/api/rbac/roles`, { headers: admHeaders });
-      expect(rolesRes.status()).toBe(200);
-      const rolesBody = await rolesRes.json();
-      const createdRole = (rolesBody.roles || []).find((r) => r.name === roleName);
-      expect(createdRole).toBeTruthy();
-      createdRoleId = createdRole._id;
-
-      // Check first permission checkbox in Student Portal section & click Save Permissions
-      const studentSection = page.locator('.rbac-portal-section[aria-label="Student Portal"]');
-      await expect(studentSection).toBeVisible();
-      const firstPermLabel = studentSection.locator(".rbac-perm-checkbox").first();
-      const firstPermCheck = firstPermLabel.locator("input[type='checkbox']");
-      const permKey = (await firstPermLabel.locator(".rbac-perm-key").innerText()).trim();
-      await firstPermCheck.check();
-      await page.getByRole("button", { name: /^save permissions$/i }).click();
-      await expect(page.locator(".admin-alert.success")).toBeVisible();
-
-      // Verify portal-scoped permission persisted via API
-      const updatedRolesRes = await request.get(`${API_BASE}/api/rbac/roles`, { headers: admHeaders });
-      expect(updatedRolesRes.status()).toBe(200);
-      const updatedRolesBody = await updatedRolesRes.json();
-      const updatedRole = (updatedRolesBody.roles || []).find((r) => r._id === createdRoleId);
-      expect(updatedRole?.portalPermissions?.student || []).toContain(permKey);
-    } finally {
-      if (createdRoleId) {
-        await request.delete(`${API_BASE}/api/rbac/roles/${createdRoleId}`, {
-          headers: admHeaders,
-        });
-      }
-    }
-  });
-
-  test("Profile, Semester Cycle, and Notifications APIs respond cleanly for all roles", async ({
-    request,
-  }) => {
-    for (const token of [STUDENT_TOKEN, FACULTY_TOKEN, ADMIN_TOKEN]) {
+    for (const token of [STUDENT_TOKEN, FACULTY_TOKEN]) {
       const meRes = await request.get(`${API_BASE}/api/auth/me`, {
         headers: { Authorization: `Bearer ${token}` },
       });
@@ -227,22 +172,6 @@ test.describe("End-to-End Functional Verification", () => {
         headers: { Authorization: `Bearer ${token}` },
       });
       expect(profRes.status()).toBe(200);
-    }
-
-    const progsRes = await request.get(`${API_BASE}/api/admin/programmes?limit=1`, {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-    });
-    expect(progsRes.status()).toBe(200);
-    const progsBody = await progsRes.json();
-    const progId = progsBody.items?.[0]?._id;
-    if (progId) {
-      const cycleRes = await request.get(
-        `${API_BASE}/api/admin/programmes/${progId}/semester-cycle`,
-        { headers: { Authorization: `Bearer ${ADMIN_TOKEN}` } }
-      );
-      expect(cycleRes.status()).toBe(200);
-      const cycleBody = await cycleRes.json();
-      expect(Array.isArray(cycleBody.activeSemesters)).toBe(true);
     }
   });
 });

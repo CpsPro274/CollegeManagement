@@ -23,35 +23,13 @@ const PERMISSIONS = [
   { resource: "questions", action: "read", description: "View question bank" },
   { resource: "questions", action: "write", description: "Create or update questions" },
   { resource: "timetable", action: "read", description: "View timetable slots" },
-  { resource: "timetable", action: "manage", description: "Manage timetable slots" },
   { resource: "notifications", action: "read", description: "View notifications" },
   { resource: "notifications", action: "update", description: "Update notification status" },
-  { resource: "users", action: "read", description: "View users" },
-  { resource: "users", action: "manage", description: "Create, update, or delete users" },
-  { resource: "hierarchy", action: "read", description: "View organizational hierarchy" },
-  { resource: "hierarchy", action: "manage", description: "Manage organizational hierarchy" },
-  { resource: "rbac", action: "manage", description: "Manage roles and permissions" },
 ];
 
 const ROLES = [
   { code: "student", name: "Student", description: "Student user" },
   { code: "faculty", name: "Faculty", description: "Faculty member" },
-  { code: "super_admin", name: "Super Admin", description: "System-wide administrator" },
-  { code: "org_admin", name: "Organization Admin", description: "Organization-level administrator" },
-  { code: "institute_admin", name: "Institute Admin", description: "Institute-level administrator" },
-  { code: "college_admin", name: "College Admin", description: "College-level administrator" },
-];
-
-const ADMIN_PERMISSIONS = [
-  "users:read",
-  "users:manage",
-  "hierarchy:read",
-  "hierarchy:manage",
-  "timetable:read",
-  "timetable:manage",
-  "attendance:read",
-  "ica:read",
-  "tests:read",
 ];
 
 const ROLE_PORTAL_PERMISSION_KEYS = {
@@ -60,20 +38,6 @@ const ROLE_PORTAL_PERMISSION_KEYS = {
   },
   faculty: {
     faculty: PORTAL_PERMISSION_KEYS.faculty,
-  },
-  super_admin: {
-    student: PORTAL_PERMISSION_KEYS.student,
-    faculty: PORTAL_PERMISSION_KEYS.faculty,
-    admin: PORTAL_PERMISSION_KEYS.admin,
-  },
-  org_admin: {
-    admin: ADMIN_PERMISSIONS,
-  },
-  institute_admin: {
-    admin: ADMIN_PERMISSIONS,
-  },
-  college_admin: {
-    admin: ADMIN_PERMISSIONS,
   },
 };
 
@@ -89,7 +53,7 @@ async function dropLegacyRolePermissionIndex() {
 
 async function migrateExistingRolePermissions() {
   const [allDocs, allRoles, allPerms] = await Promise.all([
-    RolePermission.find({}).lean(),
+    RolePermission.find({ portal: { $in: [...PORTAL_KEYS, null] } }).lean(),
     Role.find({}).select("_id code isDeleted").lean(),
     Permission.find({}).select("_id key isActive").lean(),
   ]);
@@ -235,12 +199,12 @@ async function seedRbac() {
   const usersWithoutRole = await User.find({
     $or: [{ roleId: null }, { roleId: { $exists: false } }],
   })
-    .select("_id role adminType")
+    .select("_id role")
     .lean();
 
   const userOps = [];
   for (const user of usersWithoutRole) {
-    const roleCode = user.role === "admin" ? user.adminType || "super_admin" : user.role;
+    const roleCode = user.role;
     const roleId = roleMap.get(roleCode);
     if (!roleId) continue;
     userOps.push({

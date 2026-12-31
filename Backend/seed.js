@@ -215,76 +215,13 @@ async function seed() {
     }
   }
 
-  const adminDocs = [
-    {
-      sapId: "10000000001",
-      email: "admin@svkm.edu.in",
-      passwordHash: defaultPasswordHash,
-      role: "admin",
-      adminType: "super_admin",
-      name: "System Admin",
-      phone: "+919876500000",
-    },
-    {
-      sapId: "10000000002",
-      email: "orgadmin.qm@svkm.edu.in",
-      passwordHash: defaultPasswordHash,
-      role: "admin",
-      adminType: "org_admin",
-      organizationId: qm._id,
-      name: "QM Org Admin",
-      phone: "+919876500001",
-    },
-    {
-      sapId: "10000000003",
-      email: "instadmin.svkm@svkm.edu.in",
-      passwordHash: defaultPasswordHash,
-      role: "admin",
-      adminType: "institute_admin",
-      institutionId: svkm._id,
-      name: "SVKM Institute Admin",
-      phone: "+919876500002",
-    },
-    {
-      sapId: "10000000004",
-      email: "instadmin.nmims@svkm.edu.in",
-      passwordHash: defaultPasswordHash,
-      role: "admin",
-      adminType: "institute_admin",
-      institutionId: nmims._id,
-      name: "NMIMS Institute Admin",
-      phone: "+919876500003",
-    },
-    {
-      sapId: "10000000005",
-      email: "collegeadmin.djsce@svkm.edu.in",
-      passwordHash: defaultPasswordHash,
-      role: "admin",
-      adminType: "college_admin",
-      collegeId: djsce._id,
-      name: "DJSCE College Admin",
-      phone: "+919876500004",
-    },
-    {
-      sapId: "10000000006",
-      email: "collegeadmin.mpstme@svkm.edu.in",
-      passwordHash: defaultPasswordHash,
-      role: "admin",
-      adminType: "college_admin",
-      collegeId: mpstme._id,
-      name: "MPSTME College Admin",
-      phone: "+919876500005",
-    },
-  ];
-
   const insertedUsers = await User.insertMany([
-    ...adminDocs,
     ...facultyDocs,
     ...studentDocs,
   ]);
 
-  const faculty = insertedUsers.slice(adminDocs.length, adminDocs.length + facultyDocs.length);
-  const students = insertedUsers.slice(adminDocs.length + facultyDocs.length);
+  const faculty = insertedUsers.slice(0, facultyDocs.length);
+  const students = insertedUsers.slice(facultyDocs.length);
   const hod = faculty[0];
   const prof = faculty[1];
 

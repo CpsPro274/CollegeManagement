@@ -17,7 +17,7 @@
 2. **`institutions`** (`Institution.js`) — Institutions under an organization (`organizationId`, `institutionCode` unique e.g. `SVKM`, `NMIMS`, `name`).
 3. **`colleges`** (`College.js`) — Colleges under an institution (`institutionId`, `collegeCode` unique e.g. `DJSCE`, `MPSTME`, `name`).
 4. **`programmes`** (`Programme.js`) — Degree programmes under a college (`collegeId`, `programmeCode` unique, `name`, `hodId` `ref: User`).
-5. **`users`** (`User.js`) — Unified auth + profile for `student`, `faculty`, and `admin` (`sapId` unique, `email` unique lowercase, `passwordHash` hidden, `adminType`: `super_admin|org_admin|institute_admin|college_admin`, scoped `organizationId|institutionId|collegeId`, `name`, `phone`, `address`, `programmeId`, `designation` for faculty, `isActive`, `tokenVersion`, `lastLoginAt`, `resetOtp*` hidden).
+5. **`users`** (`User.js`) — Unified auth + profile for `student` and `faculty` (`sapId` unique, `email` unique lowercase, `passwordHash` hidden, scoped `organizationId|institutionId|collegeId`, `name`, `phone`, `address`, `programmeId`, `designation` for faculty, `isActive`, `tokenVersion`, `lastLoginAt`, `resetOtp*` hidden).
 6. **`student_academic_records`** (`StudentAcademicRecord.js`) — Semester-by-semester class history (`studentId`, `programmeId`, `academicYear` `YYYY-YY`, `semester` `1..16`, `division`, `batch`, `status`: `ACTIVE|PASSED_OUT|DETAINED|DROPPED`).
 7. **`subjects`** (`Subject.js`) — Master course catalog (`subjectCode` + `syllabusYear` unique pair, `name`, `credits`, `isElective`, `hasTheory`, `hasLab`).
 8. **`subject_offerings`** (`SubjectOffering.js`) — Active offerings per programme/year/semester (`subjectId`, `programmeId`, `academicYear`, `semester`, `semesterStartDate`, `semesterEndDate`, `isActive`).
@@ -37,7 +37,7 @@
 * **`GET /api/health`** — Server & MongoDB connection health check.
 * **Auth (`/api/auth/*` in `routes/auth.js`):**
   * `GET /api/auth/captcha` — Generates a math captcha (`a + b = ?`) + 5-min signed `captchaToken` (one-time `jti` replay protection).
-  * `POST /api/auth/login` — Verifies captcha, `sapId`, `password`, `isActive`; detects role (`student|faculty|admin`) from `sapId`, updates `lastLoginAt`, and returns JWT + user (including `adminType` and scope IDs).
+  * `POST /api/auth/login` — Verifies captcha, `sapId`, `password`, `isActive`; detects role (`student|faculty`) from `sapId`, updates `lastLoginAt`, and returns JWT + user (including scope IDs).
   * `GET /api/auth/me` — Returns authenticated user profile (`requireAuth`).
   * `GET /api/auth/profile` — Returns full personal details (`phone`, `address`, `programmeId`, `designation`) + active `StudentAcademicRecord` for students.
   * `POST /api/auth/forgot-password`, `POST /api/auth/verify-otp`, `POST /api/auth/reset-password` — 30-second OTP password reset flow with attempt lockouts and reset tokens.
@@ -62,32 +62,23 @@
   * `GET /api/student/scheduled-tests`, `POST /api/student/scheduled-tests/:id/start`, `POST /api/student/scheduled-tests/:id/submit`, `GET /api/student/scheduled-tests/:id/result` — Calendar assessments, proctored online quiz attempt lifecycle, and results.
   * `GET /api/student/timetable` — Recurring weekly Theory + batch-filtered Lab slots for the student's active academic record.
   * `GET /api/student/notifications`, `PATCH /api/student/notifications/read-all`, `PATCH /api/student/notifications/:id/read` — Notification inbox & read state.
-* **Admin (`/api/admin/*` in `routes/admin.js`):**
-  * Scoped access enforcement across `super_admin`, `org_admin`, `institute_admin`, and `college_admin`.
-  * `GET /api/admin/overview` — Live active & soft-deleted counts across collections.
-  * `GET /api/admin/graph` & `GET /api/admin/hierarchy/children` — Relationship graph and lazy drill-down hierarchy payloads (`organizations` → `institutions` → `colleges` → `programmes` → `offerings` → `allocations`/`teachers` → `groups`/`students`).
-  * Full CRUD, soft delete (`DELETE /:id`), and restore (`POST /:id/restore`) across collections (`organizations`, `institutions`, `colleges`, `users`, `programmes`, `subjects`, `offerings`, `allocations`, `academic-records`, `enrollments`, `attendance`, `ica`), plus `POST /api/admin/allocations/:id/reassign` and `POST /api/admin/academic-records/move-student` (auto-syncing enrollments).
-  * `GET /api/admin/timetable`, `POST /api/admin/timetable/bulk` (`append`/`replace` modes with cohort, teacher, room, and batch conflict detection returning `409`), `DELETE /api/admin/timetable/:id`.
-
 ---
 
 ## 4. Frontend Pages & Components (`Frontend/src/`)
 * **App Shell, Utilities & Theme:**
   * `App.jsx` — Session restoration (`/api/auth/me`), lazy-loaded page bundles (`React.lazy` + `Suspense`), role-guarded routing, `attendancePrefill` handoff from Calendar to Faculty Attendance, and `svkm_theme` (`light` default / `dark`) persistence.
-  * `utils/userLevel.js` — `getUserLevelMeta(user)` deriving role/tier badge labels (`Super Admin`, `Org Admin`, `Institute Admin`, `College Admin`, `Faculty`, `Faculty · HOD`, `Student`) and tones.
+  * `utils/userLevel.js` — `getUserLevelMeta(user)` deriving role/tier badge labels (`Faculty`, `Faculty · HOD`, `Student`) and tones.
   * `utils/sse.js` — SSE subscription client (`subscribeToEvents`) for real-time calendar and notification updates.
-  * `components/AppShell.jsx` — Sticky 60px topbar with `SvkmLogo`, underline-style navigation tabs (**Attendance**, **ICA**, **Calendar** for Faculty/Student; **Graph**, **Hierarchy**, **Programmes** for Admin), clickable **User Level Indicator** chip (name + tier badge), real-time SSE **Notifications** bell dropdown, **Profile**, animated `ThemeToggle`, and **Logout**.
+  * `components/AppShell.jsx` — Sticky 60px topbar with `SvkmLogo`, underline-style navigation tabs (**Attendance**, **ICA**, **Calendar** for Faculty/Student), clickable **User Level Indicator** chip (name + tier badge), real-time SSE **Notifications** bell dropdown, **Profile**, animated `ThemeToggle`, and **Logout**.
   * `components/SvkmLogo.jsx`, `components/ThemeToggle.jsx`, `components/Charts.jsx` (`DonutChart`, `BarChart`, `LineChart`).
-  * `components/TimetableUploadModal.jsx` — Admin modal for CSV template download, bulk timetable upload (`replace`/`append`), slot filtering, and individual slot deletion.
   * `components/QuestionBankModal.jsx`, `components/QuizPlayerModal.jsx`, `components/QuizResultsModal.jsx` — MCQ question bank manager (with CSV bulk upload), timed online quiz player, and faculty/student quiz results modal.
 * **Auth & Profile UI:**
-  * `pages/LoginPage.jsx` — Unified SAP ID login (auto-detects `student`/`faculty`/`admin` from SAP ID), Password, Math Captcha, and Reset Password link.
+  * `pages/LoginPage.jsx` — Unified SAP ID login (auto-detects `student`/`faculty` from SAP ID), Password, Math Captcha, and Reset Password link.
   * `pages/ResetPassword.jsx` — 3-step email + 30s OTP + new password flow.
   * `pages/ProfilePage.jsx` — `/profile` page showing tier badge, personal & academic details (SAP ID, Email, Phone, Address, Programme, Designation / Sem-Div-Batch).
 * **Role Pages & Dashboards:**
   * `pages/IcaPage.jsx` — `/ica` Internal Continuous Assessment page (Faculty bulk mark entry & Student ICA score viewer).
   * `pages/CalendarPage.jsx` — `/calendar` Academic Calendar (`@fullcalendar/react`) with two-storey `DESIGN.md` chrome band, Month/Week/Day/List underline view switcher, category/subject/exam-type filters, compact dot-pill Month event cards, **Upcoming Tests** hairline sidebar, recurring Timetable Class details modal (with Faculty `Mark Attendance →` prefill handoff), and Scheduled Test / Online Quiz scheduling & publishing.
-  * `pages/AdminPage.jsx`, `pages/AdminGraph.jsx`, `pages/AdminHierarchy.jsx` — `/admin` & `/admin/program` management console (with Timetable CSV modal trigger), `/admin/graph` draggable/zoomable SVG Relationship Graph, and `/admin/hierarchy` drill-down tree explorer.
   * `pages/FacultyDashboard.jsx` — Programmes → Subjects → Mark Attendance (tap cards to toggle Present/Absent, prefill support from Calendar) & View/Edit Lectures + **Below 75% Report** popover.
   * `pages/StudentDashboard.jsx` — Programme header, unified Overall Attendance + Hours Breakdown card, color-coded per-subject cards, and **View Detailed Attendance** log with subject/status filters.
 
@@ -95,8 +86,7 @@
 
 ## 5. Scripts & Reference Docs
 * `Backend/initDb.js` — Connects to `SVKM` and runs `syncIndexes()` across all models.
-* `Backend/seed.js` — Resets & seeds 3 organizations (`QM`, `SYMBIOSIS`, `MANIPAL`), 6 institutions, 12 colleges, 24 programmes, 120 teachers, 1,080 students, 6 admins, lectures, non-conflicting weekly timetable slots, question bank MCQs, scheduled tests/quizzes, ICA records, and notifications (`password123` hashed via `bcryptjs`).
-* `Backend/seedAdmins.js` — Idempotently seeds/updates the 6 tiered admin accounts (`super_admin`, `org_admin`, `institute_admin`, `college_admin`).
+* `Backend/seed.js` — Resets & seeds 3 organizations (`QM`, `SYMBIOSIS`, `MANIPAL`), 6 institutions, 12 colleges, 24 programmes, 120 teachers, 1,080 students, lectures, non-conflicting weekly timetable slots, question bank MCQs, scheduled tests/quizzes, ICA records, and notifications (`password123` hashed via `bcryptjs`).
 * `Backend/migrateQm.js` — Backfills `QM` organization linkage on existing institutions.
 * `Backend/testQueries.js` — Runs 10 read/aggregation queries and 20 negative guardrail checks.
 * `Backend/verifyApi.js` — End-to-end REST API smoke test (Auth, RBAC, Faculty attendance/defaulters, Student dashboard/details).

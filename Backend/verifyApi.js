@@ -2,7 +2,7 @@ const path = require("path");
 require("dotenv").config({ path: path.resolve(__dirname, "../.env") });
 const assert = require("assert");
 const mongoose = require("mongoose");
-const { AttendanceSession, Subject } = require("./models");
+const { AttendanceSession } = require("./models");
 
 const BASE_URL = process.env.API_BASE_URL || "http://localhost:5000";
 
@@ -39,7 +39,6 @@ async function getCaptcha() {
 async function run() {
   console.log(`Verifying SVKM API at ${BASE_URL}...`);
   let createdSessionId = null;
-  let createdSubjectId = null;
 
   try {
     // 1. Health check
@@ -63,7 +62,7 @@ async function run() {
     assert.strictEqual(wrongCapRes.status, 400, "Wrong captcha should return 400");
     console.log("PASS — POST /api/auth/login rejects invalid captcha (400)");
 
-    // 3. Unified SAP ID logins (Faculty, Student, Admin)
+    // 3. Unified SAP ID logins (Faculty, Student)
     const facCap = await getCaptcha();
     const facLogin = await api("/api/auth/login", {
       method: "POST",
@@ -93,20 +92,6 @@ async function run() {
     const studentToken = stuLogin.data.token;
     assert.ok(studentToken, "Student JWT missing");
     console.log("PASS — Unified login: Student (60004220001)");
-
-    const adminCap = await getCaptcha();
-    const adminLogin = await api("/api/auth/login", {
-      method: "POST",
-      body: {
-        sapId: "10000000001",
-        password: "password123",
-        ...adminCap,
-      },
-    });
-    assert.strictEqual(adminLogin.status, 200, "Admin login should succeed");
-    assert.strictEqual(adminLogin.data.user?.role, "admin", "Expected admin role");
-    const adminToken = adminLogin.data.token;
-    console.log("PASS — Unified login: Admin (10000000001)");
 
     // 4. Auth me & profile + RBAC
     const unauth = await api("/api/faculty/allocations");
@@ -221,156 +206,11 @@ async function run() {
       `PASS — GET /api/student/attendance-details (${stuDetailsAll.data.records.length} total, ${stuDetailsSub.data.records.length} filtered)`
     );
 
-    // 7. Admin RBAC, Soft Delete / Restore, and Auto-Synced Student Move
-    const facToAdmin = await api("/api/admin/overview", { token: facultyToken });
-    assert.strictEqual(facToAdmin.status, 403, "Faculty calling admin route should return 403");
-    const adminOverview = await api("/api/admin/overview", { token: adminToken });
-    assert.strictEqual(adminOverview.status, 200, "GET /api/admin/overview failed");
-    console.log("PASS — Admin RBAC & GET /api/admin/overview");
-
-    const adminGraph = await api("/api/admin/graph", { token: adminToken });
-    assert.strictEqual(adminGraph.status, 200, "GET /api/admin/graph failed");
-    assert.ok(adminGraph.data.organizations?.length >= 1, "Expected at least 1 organization in graph");
-    assert.strictEqual(adminGraph.data.institutions?.length, 2, "Expected 2 institutions in graph");
-    assert.strictEqual(adminGraph.data.programmes?.length, 4, "Expected 4 programmes in graph");
-    assert.ok(adminGraph.data.offerings?.length === 28, "Expected 28 offerings in graph");
-    assert.ok(adminGraph.data.allocations?.length > 0, "Expected allocations in graph");
-    assert.ok(adminGraph.data.groups?.length === 24, "Expected 24 batch groups (6 per programme)");
-    console.log("PASS — GET /api/admin/graph (QM, 2 institutions, 4 programmes, 28 offerings, 24 batch groups)");
-
-    const subCreate = await api("/api/admin/subjects", {
-      method: "POST",
-      token: adminToken,
-      body: {
-        subjectCode: "CS999",
-        syllabusYear: "2026",
-        name: "Temp Verification Subject",
-        credits: 3,
-      },
-    });
-    assert.strictEqual(subCreate.status, 201, "Admin create subject failed");
-    createdSubjectId = subCreate.data.item?._id;
-
-    const subDel = await api(`/api/admin/subjects/${createdSubjectId}`, {
-      method: "DELETE",
-      token: adminToken,
-    });
-    assert.strictEqual(subDel.status, 200, "Admin soft delete subject failed");
-    assert.strictEqual(subDel.data.item?.isDeleted, true, "isDeleted should be true");
-
-    const subActive = await api("/api/admin/subjects", { token: adminToken });
-    assert.ok(!subActive.data.items.some((s) => s._id === createdSubjectId), "Soft-deleted subject should be hidden");
-
-    const subRestore = await api(`/api/admin/subjects/${createdSubjectId}/restore`, {
-      method: "POST",
-      token: adminToken,
-    });
-    assert.strictEqual(subRestore.status, 200, "Admin restore subject failed");
-    assert.strictEqual(subRestore.data.item?.isDeleted, false, "isDeleted should be false after restore");
-    console.log("PASS — Admin CRUD + Soft Delete + Restore");
-
-    const recList = await api("/api/admin/academic-records", { token: adminToken });
-    const sampleRec = recList.data.items[0];
-    const origBatch = sampleRec.batch;
-    const tempBatch = origBatch === "A1" ? "A2" : "A1";
-    const moveRes = await api("/api/admin/academic-records/move-student", {
-      method: "POST",
-      token: adminToken,
-      body: { recordId: sampleRec._id, batch: tempBatch },
-    });
-    assert.strictEqual(moveRes.status, 200, "Move student failed");
-    assert.ok(moveRes.data.syncedEnrollments >= 1, "Expected enrollments to auto-sync on move");
-    await api("/api/admin/academic-records/move-student", {
-      method: "POST",
-      token: adminToken,
-      body: { recordId: sampleRec._id, batch: origBatch },
-    });
-    console.log(`PASS — Admin move-student auto-synced ${moveRes.data.syncedEnrollments} enrollment(s)`);
-
-    // 8. End-to-End Softlock (Soft-Delete) Propagation: Subject (AI301) & Programme (BTECH_AI)
-    const aiStuCap = await getCaptcha();
-    const aiStuLogin = await api("/api/auth/login", {
-      method: "POST",
-      body: { sapId: "60004220181", password: "password123", ...aiStuCap },
-    });
-    assert.strictEqual(aiStuLogin.status, 200, "BTECH_AI student login failed");
-    const aiStuToken = aiStuLogin.data.token;
-
-    const aiFacCap = await getCaptcha();
-    const aiFacLogin = await api("/api/auth/login", {
-      method: "POST",
-      body: { sapId: "50001230011", password: "password123", ...aiFacCap },
-    });
-    assert.strictEqual(aiFacLogin.status, 200, "BTECH_AI faculty login failed");
-    const aiFacToken = aiFacLogin.data.token;
-
-    const allSubjects = await api("/api/admin/subjects", { token: adminToken });
-    const ai301 = allSubjects.data.items.find((s) => s.subjectCode === "AI301");
-    assert.ok(ai301, "AI301 subject not found");
-
-    // Softlock AI301
-    const lockSub = await api(`/api/admin/subjects/${ai301._id}`, { method: "DELETE", token: adminToken });
-    assert.strictEqual(lockSub.status, 200, "Softlock AI301 failed");
-
-    const aiStuDashLocked = await api("/api/student/dashboard", { token: aiStuToken });
-    assert.ok(
-      !aiStuDashLocked.data.subjects.some((s) => s.subjectCode === "AI301"),
-      "Softlocked AI301 should not appear in student dashboard"
-    );
-    const aiStuDetLocked = await api("/api/student/attendance-details", { token: aiStuToken });
-    assert.ok(
-      !aiStuDetLocked.data.records.some((r) => r.subjectCode === "AI301"),
-      "Softlocked AI301 should not appear in student attendance-details"
-    );
-    const aiFacAllocLocked = await api("/api/faculty/allocations", { token: aiFacToken });
-    assert.ok(
-      !aiFacAllocLocked.data.programmes.flatMap((p) => p.allocations).some((a) => a.subject.subjectCode === "AI301"),
-      "Softlocked AI301 should not appear in faculty allocations"
-    );
-    const graphLocked = await api("/api/admin/graph", { token: adminToken });
-    assert.ok(
-      !graphLocked.data.offerings.some((o) => o.subjectCode === "AI301"),
-      "Softlocked AI301 should not appear in admin graph"
-    );
-
-    // Restore AI301
-    const restoreSub = await api(`/api/admin/subjects/${ai301._id}/restore`, { method: "POST", token: adminToken });
-    assert.strictEqual(restoreSub.status, 200, "Restore AI301 failed");
-    const aiStuDashRestored = await api("/api/student/dashboard", { token: aiStuToken });
-    assert.ok(
-      aiStuDashRestored.data.subjects.some((s) => s.subjectCode === "AI301"),
-      "Restored AI301 should reappear in student dashboard"
-    );
-    console.log("PASS — Subject softlock (AI301) hidden across Student, Faculty & Graph, then restored");
-
-    // Softlock BTECH_AI Programme
-    const allProgs = await api("/api/admin/programmes", { token: adminToken });
-    const btechAi = allProgs.data.items.find((p) => p.programmeCode === "BTECH_AI");
-    assert.ok(btechAi, "BTECH_AI programme not found");
-
-    const lockProg = await api(`/api/admin/programmes/${btechAi._id}`, { method: "DELETE", token: adminToken });
-    assert.strictEqual(lockProg.status, 200, "Softlock BTECH_AI failed");
-
-    const stuProgLocked = await api("/api/student/dashboard", { token: aiStuToken });
-    assert.strictEqual(stuProgLocked.data.subjects.length, 0, "Softlocked programme should return 0 subjects");
-    const stuDetProgLocked = await api("/api/student/attendance-details", { token: aiStuToken });
-    assert.strictEqual(stuDetProgLocked.data.records.length, 0, "Softlocked programme should return 0 records");
-    const facProgLocked = await api("/api/faculty/allocations", { token: aiFacToken });
-    assert.strictEqual(facProgLocked.data.programmes.length, 0, "Softlocked programme should return 0 faculty programmes");
-
-    // Restore BTECH_AI
-    const restoreProg = await api(`/api/admin/programmes/${btechAi._id}/restore`, { method: "POST", token: adminToken });
-    assert.strictEqual(restoreProg.status, 200, "Restore BTECH_AI failed");
-    const stuProgRestored = await api("/api/student/dashboard", { token: aiStuToken });
-    assert.strictEqual(stuProgRestored.data.subjects.length, 7, "Restored BTECH_AI should return 7 subjects");
-    console.log("PASS — Programme softlock (BTECH_AI) hidden across Student & Faculty, then restored");
-
     console.log("\nAll API smoke tests passed!");
   } finally {
-    if ((createdSessionId || createdSubjectId) && process.env.MONGO_URI) {
+    if (createdSessionId && process.env.MONGO_URI) {
       await mongoose.connect(process.env.MONGO_URI, { dbName: "SVKM" });
-      if (createdSessionId) await AttendanceSession.deleteOne({ _id: createdSessionId });
-      if (createdSubjectId) await Subject.deleteOne({ _id: createdSubjectId });
+      await AttendanceSession.deleteOne({ _id: createdSessionId });
       await mongoose.disconnect();
     }
   }

@@ -51,7 +51,7 @@ _Avoid_: Attendance check, late filter
 ## Access & Portals
 
 **Portal**:
-One of the three role-oriented workspaces in SVKM Academic Portal (**Student Portal**, **Faculty Portal**, **Admin Portal**).
+One of the two role-oriented workspaces in SVKM Academic Portal (**Student Portal** and **Faculty Portal**).
 _Avoid_: Dashboard, module, console
 
 **Role**:

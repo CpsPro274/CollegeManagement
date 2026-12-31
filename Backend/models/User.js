@@ -1,4 +1,5 @@
 const mongoose = require("mongoose");
+const { PORTAL_KEYS } = require("./constants");
 
 const userSchema = new mongoose.Schema(
   {
@@ -22,13 +23,8 @@ const userSchema = new mongoose.Schema(
     },
     role: {
       type: String,
-      enum: ["student", "faculty", "admin"],
+      enum: PORTAL_KEYS,
       required: true,
-    },
-    adminType: {
-      type: String,
-      enum: ["super_admin", "org_admin", "institute_admin", "college_admin"],
-      default: null,
     },
     roleId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -171,7 +167,7 @@ userSchema.index(
 );
 
 userSchema.pre("validate", async function () {
-  if (this.role !== "admin" && !this.programmeId) {
+  if (!this.programmeId) {
     this.invalidate("programmeId", "programmeId is required for students and faculty");
   }
   if (this.role === "faculty" && !this.designation) {

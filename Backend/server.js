@@ -8,7 +8,6 @@ const { notifyEndedQuizzes } = require("./utils/quizHelpers");
 const authRoutes = require("./routes/auth");
 const facultyRoutes = require("./routes/faculty");
 const studentRoutes = require("./routes/student");
-const adminRoutes = require("./routes/admin");
 const eventsRoutes = require("./routes/events");
 
 const app = express();
@@ -113,9 +112,7 @@ app.get("/api/health", (_req, res) => {
 app.use("/api/auth", authRoutes);
 app.use("/api/faculty", facultyRoutes);
 app.use("/api/student", studentRoutes);
-app.use("/api/admin", adminRoutes);
 app.use("/api/events", eventsRoutes);
-app.use("/api/rbac", require("./routes/rbac"));
 
 // JSON 404 catch-all for unknown /api routes (Express 5 safe)
 app.use("/api", (req, res) => {

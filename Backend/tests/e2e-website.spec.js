@@ -12,7 +12,6 @@ function getToken(...names) {
 
 const STUDENT_TOKEN = getToken("STUDENT_TOKEN", "STUDENT_JWT", "JWT_STUDENT");
 const FACULTY_TOKEN = getToken("FACULTY_TOKEN", "FACULTY_JWT", "JWT_FACULTY");
-const ADMIN_TOKEN = getToken("ADMIN_TOKEN", "ADMIN_JWT", "JWT_ADMIN");
 
 async function authenticateSession(page, token) {
   await page.addInitScript((jwt) => {
@@ -157,199 +156,23 @@ test.describe("Faculty Portal E2E", () => {
   });
 });
 
-test.describe("Admin Portal E2E", () => {
-  test.skip(!ADMIN_TOKEN, "ADMIN_TOKEN not set in environment");
-
-  test("interacts with Admin cards, search, RBAC, Programmes, Hierarchy, Graph, and Profile", async ({
-    page,
-  }) => {
-    const tracker = trackRuntimeErrors(page);
-    await authenticateSession(page, ADMIN_TOKEN);
-
-    // 1. Main Admin Page + Topbar portal switcher & Sidebar shell
-    await page.goto("/admin");
-    const adminPortalBtn = page.locator(".topbar-nav .portal-switch-btn", {
-      hasText: "Admin Portal",
-    });
-    const facultyPortalBtn = page.locator(".topbar-nav .portal-switch-btn", {
-      hasText: "Faculty Portal",
-    });
-    await expect(adminPortalBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      page.locator(".topbar-nav .portal-switch-btn", { hasText: "Student Portal" })
-    ).toBeVisible();
-    await expect(facultyPortalBtn).toBeVisible();
-    await expect(
-      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Hierarchy" })
-    ).toBeVisible();
-    await expect(
-      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Graph" })
-    ).toBeVisible();
-
-    await facultyPortalBtn.click();
-    await expect(facultyPortalBtn).toHaveAttribute("aria-pressed", "true");
-    await expect(
-      page.locator("#app-sidebar .sidebar-nav-btn", { hasText: "Calendar" })
-    ).toBeVisible();
-    await adminPortalBtn.click();
-    await expect(adminPortalBtn).toHaveAttribute("aria-pressed", "true");
-
-    await expect(page.locator(".admin-overview-banner")).toBeVisible();
-    await expect(page.locator(".admin-grid").first()).toBeVisible();
-    await expect(page.locator(".view-toggle")).toHaveCount(0);
-
-    // Switch to Users tab and search for a seeded student
-    await page.locator(".admin-stat-chip", { hasText: "Users" }).first().click();
-    const searchInput = page.locator(".admin-search").first();
-    await searchInput.fill("60004220001");
-    await expect(page.locator(".admin-grid-card").first()).toContainText(/email/i);
-    await searchInput.fill("");
-
-    // Toggle Show Soft-Deleted
-    const softDelCheckbox = page.getByLabel(/show soft-deleted/i);
-    await softDelCheckbox.check();
-    await expect(softDelCheckbox).toBeChecked();
-    await softDelCheckbox.uncheck();
-
-    // Switch overview tabs & inspect Roles & Permissions
-    for (const label of ["Organizations", "Institutions", "Colleges", "Attendance", "Roles & Permissions"]) {
-      const chip = page.locator(".admin-stat-chip", { hasText: label }).first();
-      if ((await chip.count()) > 0) {
-        await chip.click();
-        await expect(chip).toHaveAttribute("aria-pressed", "true");
-      }
-    }
-    await expect(page.getByRole("button", { name: /^save permissions$/i })).toBeVisible();
-    for (const portalLabel of ["Student Portal", "Faculty Portal", "Admin Portal"]) {
-      const portalTab = page
-        .locator(".rbac-portal-tabs")
-        .getByRole("tab", { name: new RegExp(portalLabel, "i") });
-      await portalTab.click();
-      await expect(portalTab).toHaveAttribute("aria-selected", "true");
-      const section = page.locator(`.rbac-portal-section[aria-label="${portalLabel}"]`);
-      await expect(section).toBeVisible();
-    }
-
-    // 3. Hierarchy tree + drawer tabs
-    await page.goto("/admin/hierarchy");
-    await expect(page.locator(".hg-page, main").first()).toBeVisible();
-    const firstNode = page.locator(".hg-node-btn, .hg-row-main").first();
-    if ((await firstNode.count()) > 0) {
-      await firstNode.click();
-      const connectionsTab = page.getByRole("tab", { name: /connections/i }).first();
-      if ((await connectionsTab.count()) > 0) {
-        await connectionsTab.click();
-        await page.getByRole("tab", { name: /json/i }).first().click();
-        await page.getByRole("tab", { name: /details/i }).first().click();
-      }
-    }
-
-    // 4. Graph view
-    await page.goto("/admin/graph");
-    await expect(page.locator(".ag-page")).toBeVisible();
-    await expect(page.locator("main svg.ag-svg, main canvas").first()).toBeVisible();
-
-    // 5. Profile
-    await page.goto("/profile");
-    await expect(page.getByText(/sap id/i).first()).toBeVisible();
-
-    tracker.assertClean();
-  });
-
-  test("creates, searches, soft-deletes, and restores a Subject end-to-end", async ({
-    page,
-    request,
-  }) => {
-    const tracker = trackRuntimeErrors(page);
-    await authenticateSession(page, ADMIN_TOKEN);
-
-    const uniqueCode = `E2E${Date.now().toString().slice(-6)}`;
-    const authHeaders = { Authorization: `Bearer ${ADMIN_TOKEN}` };
-    let createdId = "";
-
-    try {
-      const createRes = await request.post(`${API_BASE}/api/admin/subjects`, {
-        headers: authHeaders,
-        data: {
-          subjectCode: uniqueCode,
-          syllabusYear: "2026",
-          name: `Playwright Subject ${uniqueCode}`,
-          credits: 3,
-          isElective: false,
-          hasTheory: true,
-          hasLab: false,
-        },
-      });
-      expect(createRes.status()).toBe(201);
-      const createdBody = await createRes.json();
-      createdId = createdBody.item?._id || createdBody._id || "";
-      expect(createdId).toBeTruthy();
-
-      // Verify visible in UI under Subjects tab
-      await page.goto("/admin");
-      await page.locator(".admin-stat-chip", { hasText: "Subjects" }).first().click();
-      await page.locator(".admin-search").first().fill(uniqueCode);
-      await expect(page.locator(".admin-grid-card", { hasText: uniqueCode })).toBeVisible();
-
-      // Soft-delete via API and verify it disappears until Show Soft-Deleted is checked
-      const delRes = await request.delete(`${API_BASE}/api/admin/subjects/${createdId}`, {
-        headers: authHeaders,
-      });
-      expect(delRes.status()).toBe(200);
-
-      await page.reload();
-      await page.locator(".admin-stat-chip", { hasText: "Subjects" }).first().click();
-      await page.locator(".admin-search").first().fill(uniqueCode);
-      await expect(page.locator(".admin-grid-card", { hasText: uniqueCode })).toHaveCount(0);
-
-      await page.getByLabel(/show soft-deleted/i).check();
-      await expect(page.locator(".admin-grid-card", { hasText: uniqueCode })).toBeVisible();
-
-      // Restore via UI button
-      await page
-        .locator(".admin-grid-card", { hasText: uniqueCode })
-        .getByRole("button", { name: /restore/i })
-        .click();
-      await expect(page.locator(".admin-alert.success")).toBeVisible();
-    } finally {
-      if (createdId) {
-        await request.delete(`${API_BASE}/api/admin/subjects/${createdId}`, {
-          headers: authHeaders,
-        });
-      }
-    }
-
-    tracker.assertClean();
-  });
-});
-
 test.describe("RBAC Cross-Role API Boundaries", () => {
   test.skip(
-    !STUDENT_TOKEN || !FACULTY_TOKEN || !ADMIN_TOKEN,
-    "Set STUDENT_TOKEN, FACULTY_TOKEN, and ADMIN_TOKEN to verify RBAC boundaries"
+    !STUDENT_TOKEN || !FACULTY_TOKEN,
+    "Set STUDENT_TOKEN and FACULTY_TOKEN to verify RBAC boundaries"
   );
 
-  test("enforces role boundaries across student, faculty, and admin endpoints", async ({
+  test("enforces role boundaries across student and faculty endpoints", async ({
     request,
   }) => {
-    const stuAdmin = await request.get(`${API_BASE}/api/admin/overview`, {
-      headers: { Authorization: `Bearer ${STUDENT_TOKEN}` },
-    });
-    expect(stuAdmin.status()).toBe(403);
-
     const stuFaculty = await request.get(`${API_BASE}/api/faculty/allocations`, {
       headers: { Authorization: `Bearer ${STUDENT_TOKEN}` },
     });
     expect(stuFaculty.status()).toBe(403);
 
-    const facAdmin = await request.get(`${API_BASE}/api/admin/overview`, {
+    const facStudent = await request.get(`${API_BASE}/api/student/attendance-details`, {
       headers: { Authorization: `Bearer ${FACULTY_TOKEN}` },
     });
-    expect(facAdmin.status()).toBe(403);
-
-    const admOk = await request.get(`${API_BASE}/api/admin/overview`, {
-      headers: { Authorization: `Bearer ${ADMIN_TOKEN}` },
-    });
-    expect(admOk.status()).toBe(200);
+    expect(facStudent.status()).toBe(403);
   });
 });

@@ -13,7 +13,6 @@ function createEmptyPortalPermissions() {
   return {
     student: new Set(),
     faculty: new Set(),
-    admin: new Set(),
   };
 }
 
@@ -21,7 +20,6 @@ function cloneRbacEntry(entry) {
   const portalPermissions = {
     student: new Set(entry?.portalPermissions?.student || []),
     faculty: new Set(entry?.portalPermissions?.faculty || []),
-    admin: new Set(entry?.portalPermissions?.admin || []),
   };
   return {
     portalPermissions,
@@ -33,7 +31,7 @@ function cloneRbacEntry(entry) {
 /**
  * Loads portal-scoped and flat permission sets for a roleId, caching for 60 seconds.
  * @param {string|import("mongoose").Types.ObjectId} roleId
- * @returns {Promise<{ portalPermissions: { student: Set<string>, faculty: Set<string>, admin: Set<string> }, portals: string[], permissions: Set<string> }>}
+ * @returns {Promise<{ portalPermissions: { student: Set<string>, faculty: Set<string> }, portals: string[], permissions: Set<string> }>}
  */
 async function getPortalPermissionsForRole(roleId) {
   if (!roleId) return cloneRbacEntry(null);
@@ -71,7 +69,7 @@ async function getPortalPermissionsForRole(roleId) {
   for (const mapping of mappings) {
     const perm = mapping.permissionId;
     if (!perm || perm.isActive === false || !perm.key) continue;
-    if (!isValidPortal(mapping.portal)) {
+    if (mapping.portal == null) {
       legacyKeys.push(perm.key);
     }
   }
@@ -85,6 +83,7 @@ async function getPortalPermissionsForRole(roleId) {
       }
       continue;
     }
+    if (mapping.portal != null) continue;
     const inferred = inferLegacyPortalsForRole(role.code, perm.key, legacyKeys);
     for (const portal of inferred) {
       portalPermissions[portal].add(perm.key);
@@ -123,16 +122,16 @@ async function getPermissionsForRole(roleId) {
 
 /**
  * Resolves effective roleId, portalPermissions, portals, and flat permissions for a user,
- * falling back to legacy role/adminType code.
- * @param {{ roleId?: any, role?: string, adminType?: string }} user
- * @returns {Promise<{ roleId: string|null, portalPermissions: { student: Set<string>, faculty: Set<string>, admin: Set<string> }, portals: string[], permissions: Set<string> }>}
+ * falling back to legacy role code.
+ * @param {{ roleId?: any, role?: string }} user
+ * @returns {Promise<{ roleId: string|null, portalPermissions: { student: Set<string>, faculty: Set<string> }, portals: string[], permissions: Set<string> }>}
  */
 async function resolvePermissionsForUser(user) {
   if (!user) return { roleId: null, ...cloneRbacEntry(null) };
 
   let resolvedRoleId = user.roleId ? String(user.roleId) : null;
   if (!resolvedRoleId) {
-    const fallbackCode = user.role === "admin" ? user.adminType || "super_admin" : user.role;
+    const fallbackCode = user.role;
     if (fallbackCode) {
       const fallbackRole = await Role.findOne({
         code: fallbackCode,
@@ -154,26 +153,8 @@ async function resolvePermissionsForUser(user) {
   return { roleId: resolvedRoleId, ...resolved };
 }
 
-/**
- * Evicts a single roleId from the RBAC permission cache.
- * @param {string|import("mongoose").Types.ObjectId} roleId
- */
-function invalidateRolePermissions(roleId) {
-  if (!roleId) return;
-  rolePermissionsCache.delete(String(roleId));
-}
-
-/**
- * Clears the entire RBAC permission cache.
- */
-function clearRbacCache() {
-  rolePermissionsCache.clear();
-}
-
 module.exports = {
   getPortalPermissionsForRole,
   getPermissionsForRole,
   resolvePermissionsForUser,
-  invalidateRolePermissions,
-  clearRbacCache,
 };

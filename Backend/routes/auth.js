@@ -94,7 +94,6 @@ function formatUser(user, rbac) {
     sapId: user.sapId,
     email: user.email,
     role: user.role,
-    adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
     roleId: user.roleId ? String(user.roleId) : rbac?.roleId || null,
     organizationId: user.organizationId || null,
     institutionId: user.institutionId || null,
@@ -182,6 +181,7 @@ router.post("/login", async (req, res) => {
     }
 
     const user = await User.findOne({
+      role: { $in: PORTAL_KEYS },
       sapId: String(sapId).trim(),
       isDeleted: { $ne: true },
     })
@@ -202,7 +202,7 @@ router.post("/login", async (req, res) => {
         userId: String(user._id),
         sapId: user.sapId,
       });
-      return res.status(403).json({ message: "Account is deactivated. Contact admin." });
+      return res.status(403).json({ message: "Account is deactivated. Contact support." });
     }
 
     const isMatch = await bcrypt.compare(password, user.passwordHash);
@@ -235,7 +235,6 @@ router.post("/login", async (req, res) => {
       userId: String(user._id),
       sapId: user.sapId,
       role: user.role,
-      adminType: user.adminType || null,
     });
     return res.json({ token, user: formatUser(user, authz) });
   } catch (err) {
@@ -258,6 +257,7 @@ router.post("/forgot-password", async (req, res) => {
 
     const normalizedEmail = email.trim().toLowerCase();
     const user = await User.findOne({
+      role: { $in: PORTAL_KEYS },
       email: normalizedEmail,
       isActive: true,
       isDeleted: { $ne: true },
@@ -310,6 +310,7 @@ router.post("/verify-otp", async (req, res) => {
     }
 
     const user = await User.findOne({
+      role: { $in: PORTAL_KEYS },
       email: email.trim().toLowerCase(),
       isActive: true,
       isDeleted: { $ne: true },
@@ -410,6 +411,7 @@ router.post("/reset-password", async (req, res) => {
     }
 
     const user = await User.findOne({
+      role: { $in: PORTAL_KEYS },
       email: email.trim().toLowerCase(),
       isActive: true,
       isDeleted: { $ne: true },

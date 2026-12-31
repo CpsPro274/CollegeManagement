@@ -1,5 +1,6 @@
 const jwt = require("jsonwebtoken");
 const mongoose = require("mongoose");
+const { isValidPortal } = require("../models/constants");
 const { User } = require("../models");
 const { logger } = require("../utils/logger");
 const { resolvePermissionsForUser } = require("../utils/rbacCache");
@@ -57,10 +58,10 @@ async function requireAuth(req, res, next) {
 
   try {
     const user = await User.findById(payload.userId)
-      .select("sapId role adminType roleId organizationId institutionId collegeId programmeId isActive isDeleted +tokenVersion")
+      .select("sapId role roleId organizationId institutionId collegeId programmeId isActive isDeleted +tokenVersion")
       .lean();
 
-    if (!user || !user.isActive || user.isDeleted) {
+    if (!user || !isValidPortal(user.role) || !user.isActive || user.isDeleted) {
       logger.warn("Auth rejected: user not found or inactive", {
         requestId: req.requestId,
         userId: payload.userId,
@@ -88,7 +89,6 @@ async function requireAuth(req, res, next) {
       userId: String(user._id),
       sapId: user.sapId,
       role: user.role,
-      adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
       roleId,
       portalPermissions,
       portals,
