@@ -856,7 +856,7 @@ function AdminPage({
   const loading = loadedKey !== requestKey;
 
   const headers = useMemo(
-    () => ({w
+    () => ({
       "Content-Type": "application/json",
       Authorization: `Bearer ${token}`,
     }),
