@@ -8,6 +8,7 @@ node_modules/
 
 # Markdown files
 *.md
+!README.md
 
 # Build outputs
 dist/
