@@ -4,10 +4,7 @@ const express = require("express");
 const cors = require("cors");
 const mongoose = require("mongoose");
 const { logger, requestLogger } = require("./utils/logger");
-const { notifyEndedQuizzes } = require("./utils/quizHelpers");
 const authRoutes = require("./routes/auth");
-const facultyRoutes = require("./routes/faculty");
-const studentRoutes = require("./routes/student");
 const adminRoutes = require("./routes/admin");
 const eventsRoutes = require("./routes/events");
 
@@ -111,8 +108,6 @@ app.get("/api/health", (_req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
-app.use("/api/faculty", facultyRoutes);
-app.use("/api/student", studentRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/events", eventsRoutes);
 app.use("/api/rbac", require("./routes/rbac"));
@@ -192,20 +187,6 @@ async function start() {
 
   await mongoose.connect(process.env.MONGO_URI, { dbName: "SVKM" });
   logger.info("Connected to SVKM MongoDB");
-
-  const runQuizEndCheck = () => {
-    notifyEndedQuizzes()
-      .then((count) => {
-        if (count > 0) {
-          logger.info("Processed ended quiz notifications", { notifiedCount: count });
-        }
-      })
-      .catch((err) => {
-        logger.error("Failed to process ended quiz notifications", { error: err });
-      });
-  };
-  runQuizEndCheck();
-  setInterval(runQuizEndCheck, 30 * 1000).unref();
 
   const server = app.listen(PORT, () => {
     logger.info(`Server running on http://localhost:${PORT}`);

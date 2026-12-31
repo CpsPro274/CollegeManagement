@@ -148,9 +148,9 @@ function LoginPage({ onLoginSuccess, theme, onToggleTheme, view: controlledView,
           <div className="login-logo-row">
             <SvkmLogo size={44} />
           </div>
-          <span className="login-brand">SVKM Academic Portal</span>
+          <span className="login-brand">SVKM Admin Portal</span>
           <h1>Sign In</h1>
-          <p>Enter your SAP ID and password to sign in.</p>
+          <p>Enter your admin SAP ID and password to sign in.</p>
         </div>
 
         {successMsg && (

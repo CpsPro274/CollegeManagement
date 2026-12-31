@@ -69,6 +69,17 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ message: "User not found or inactive" });
     }
 
+    if (user.role !== "admin") {
+      logger.warn("Auth rejected: non-admin user blocked", {
+        requestId: req.requestId,
+        userId: String(user._id),
+        sapId: user.sapId,
+        role: user.role,
+        path: req.originalUrl,
+      });
+      return res.status(403).json({ message: "Access denied. Admin access required." });
+    }
+
     const tokenVersion = payload.tokenVersion ?? 0;
     const currentVersion = user.tokenVersion ?? 0;
     if (tokenVersion !== currentVersion) {
@@ -81,18 +92,19 @@ async function requireAuth(req, res, next) {
       return res.status(401).json({ message: "Session expired. Please log in again." });
     }
 
-    const { roleId, portalPermissions, portals, permissions } = await resolvePermissionsForUser(user);
+    const { roleId, portalPermissions } = await resolvePermissionsForUser(user);
+    const adminPermissions = new Set(portalPermissions?.admin || []);
 
     req.user = {
       ...payload,
       userId: String(user._id),
       sapId: user.sapId,
       role: user.role,
-      adminType: user.adminType || (user.role === "admin" ? "super_admin" : null),
+      adminType: user.adminType || "super_admin",
       roleId,
-      portalPermissions,
-      portals,
-      permissions,
+      portalPermissions: { admin: adminPermissions },
+      portals: adminPermissions.size > 0 ? ["admin"] : [],
+      permissions: adminPermissions,
       organizationId: user.organizationId ? String(user.organizationId) : null,
       institutionId: user.institutionId ? String(user.institutionId) : null,
       collegeId: user.collegeId ? String(user.collegeId) : null,

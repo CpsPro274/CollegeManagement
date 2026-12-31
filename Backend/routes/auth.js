@@ -2,8 +2,7 @@ const crypto = require("crypto");
 const express = require("express");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
-const { User, StudentAcademicRecord } = require("../models");
-const { PORTAL_KEYS } = require("../models/constants");
+const { User } = require("../models");
 const { requireAuth, JWT_SECRET } = require("../middleware/auth");
 const { resolvePermissionsForUser } = require("../utils/rbacCache");
 const mailer = require("../utils/mailer");
@@ -67,12 +66,10 @@ function safeHashEqual(a, b) {
 }
 
 function serializePortalPermissions(portalPermissions) {
-  const out = {};
-  for (const portal of PORTAL_KEYS) {
-    const value = portalPermissions?.[portal];
-    out[portal] = value instanceof Set ? Array.from(value) : Array.isArray(value) ? [...value] : [];
-  }
-  return out;
+  const value = portalPermissions?.admin;
+  return {
+    admin: value instanceof Set ? Array.from(value) : Array.isArray(value) ? [...value] : [],
+  };
 }
 
 function formatUser(user, rbac) {
@@ -80,14 +77,10 @@ function formatUser(user, rbac) {
   const portalPermissions = isLegacyIterable
     ? serializePortalPermissions(null)
     : serializePortalPermissions(rbac?.portalPermissions);
-  const portals = isLegacyIterable
-    ? []
-    : Array.isArray(rbac?.portals)
-      ? [...rbac.portals]
-      : PORTAL_KEYS.filter((p) => portalPermissions[p].length > 0);
+  const portals = portalPermissions.admin.length > 0 ? ["admin"] : [];
   const permissions = isLegacyIterable
     ? Array.from(rbac)
-    : Array.from(rbac?.permissions || []);
+    : [...portalPermissions.admin];
 
   return {
     id: user._id,
@@ -213,6 +206,16 @@ router.post("/login", async (req, res) => {
         sapId: user.sapId,
       });
       return res.status(401).json({ message: "Invalid SAP ID or password" });
+    }
+
+    if (user.role !== "admin") {
+      logger.warn("Login blocked: non-admin user", {
+        requestId: req.requestId,
+        userId: String(user._id),
+        sapId: user.sapId,
+        role: user.role,
+      });
+      return res.status(403).json({ message: "Access denied. Admin account required." });
     }
 
     user.lastLoginAt = new Date();
@@ -485,28 +488,9 @@ router.get("/profile", requireAuth, async (req, res) => {
       return res.status(401).json({ message: "User not found or inactive" });
     }
 
-    let academicRecord = null;
-    if (user.role === "student") {
-      academicRecord = await StudentAcademicRecord.findOne({
-        studentId: user._id,
-        status: "ACTIVE",
-        isDeleted: { $ne: true },
-      })
-        .sort({ academicYear: -1, semester: -1 })
-        .lean();
-    }
-
     return res.json({
       user: formatUser(user, req.user),
-      academicRecord: academicRecord
-        ? {
-            academicYear: academicRecord.academicYear,
-            semester: academicRecord.semester,
-            division: academicRecord.division,
-            batch: academicRecord.batch,
-            status: academicRecord.status,
-          }
-        : null,
+      academicRecord: null,
     });
   } catch (err) {
     logger.error("Profile fetch error", { requestId: req.requestId, error: err });

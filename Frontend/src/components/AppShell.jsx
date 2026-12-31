@@ -1,42 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import ThemeToggle from "./ThemeToggle";
 import SvkmLogo from "./SvkmLogo";
-import { subscribeToEvents } from "../utils/sse";
-import {
-  PORTAL_LABELS,
-  canAnyInPortal,
-  getUserPortals,
-} from "../utils/rbac";
+import { canAnyInPortal } from "../utils/rbac";
 import { getUserLevelMeta } from "../utils/userLevel";
 import "./AppShell.css";
 
-function formatNotifTime(dateStr) {
-  const d = new Date(dateStr);
-  if (Number.isNaN(d.getTime())) return "";
-  const diffSec = Math.floor((Date.now() - d.getTime()) / 1000);
-  if (diffSec < 60) return "Just now";
-  if (diffSec < 3600) return `${Math.floor(diffSec / 60)}m ago`;
-  if (diffSec < 86400) return `${Math.floor(diffSec / 3600)}h ago`;
-  return d.toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-}
-
-const NOTIF_META = {
-  QUIZ_ENDED: { label: "Quiz Ended", tone: "teal" },
-  QUIZ_PUBLISHED: { label: "Quiz Live", tone: "indigo" },
-  TEST_SCHEDULED: { label: "Scheduled", tone: "blue" },
-  TEST_RESCHEDULED: { label: "Rescheduled", tone: "amber" },
-  TEST_CANCELLED: { label: "Cancelled", tone: "rose" },
-};
-
 const NAV_ICONS = {
-  dashboard: (
-    <>
-      <rect x="3" y="3" width="7" height="7" rx="1" />
-      <rect x="14" y="3" width="7" height="7" rx="1" />
-      <rect x="3" y="14" width="7" height="7" rx="1" />
-      <rect x="14" y="14" width="7" height="7" rx="1" />
-    </>
-  ),
   attendance: (
     <>
       <path d="M9 11l3 3L22 4" />
@@ -49,14 +18,6 @@ const NAV_ICONS = {
       <polyline points="14 2 14 8 20 8" />
       <line x1="8" y1="13" x2="16" y2="13" />
       <line x1="8" y1="17" x2="13" y2="17" />
-    </>
-  ),
-  calendar: (
-    <>
-      <rect x="3" y="4" width="18" height="18" rx="2" />
-      <line x1="16" y1="2" x2="16" y2="6" />
-      <line x1="8" y1="2" x2="8" y2="6" />
-      <line x1="3" y1="10" x2="21" y2="10" />
     </>
   ),
   graph: (
@@ -159,115 +120,53 @@ function AdminTabIcon({ tab }) {
   }
 }
 
-const PORTAL_NAV_CONFIG = {
-  student: [
-    {
-      key: "dashboard",
-      label: "Dashboard",
-      path: "/",
-      perms: ["attendance:read", "ica:read", "tests:read", "timetable:read"],
-      isActive: (p) => p === "/",
-    },
-    {
-      key: "attendance",
-      label: "Attendance",
-      path: "/attendance",
-      perms: ["attendance:read"],
-      isActive: (p) => p === "/attendance",
-    },
-    {
-      key: "ica",
-      label: "ICA",
-      path: "/ica",
-      perms: ["ica:read", "ica:write"],
-      isActive: (p) => p === "/ica",
-    },
-    {
-      key: "calendar",
-      label: "Calendar",
-      path: "/calendar",
-      perms: ["timetable:read", "tests:read", "tests:create", "tests:attempt"],
-      isActive: (p) => p === "/calendar",
-    },
-  ],
-  faculty: [
-    {
-      key: "dashboard",
-      label: "Dashboard",
-      path: "/",
-      perms: ["attendance:read", "attendance:mark", "ica:read", "tests:read", "timetable:read"],
-      isActive: (p) => p === "/",
-    },
-    {
-      key: "attendance",
-      label: "Attendance",
-      path: "/attendance",
-      perms: ["attendance:read", "attendance:mark", "attendance:update"],
-      isActive: (p) => p === "/attendance",
-    },
-    {
-      key: "ica",
-      label: "ICA",
-      path: "/ica",
-      perms: ["ica:read", "ica:write"],
-      isActive: (p) => p === "/ica",
-    },
-    {
-      key: "calendar",
-      label: "Calendar",
-      path: "/calendar",
-      perms: ["timetable:read", "tests:read", "tests:create", "tests:attempt"],
-      isActive: (p) => p === "/calendar",
-    },
-  ],
-  admin: [
-    {
-      key: "attendance",
-      label: "Attendance",
-      path: "/admin",
-      perms: [
-        "users:read",
-        "users:manage",
-        "attendance:read",
-        "rbac:manage",
-        "hierarchy:read",
-        "hierarchy:manage",
-        "ica:read",
-        "timetable:manage",
-      ],
-      isActive: (p) => p === "/admin" || p === "/",
-    },
-    {
-      key: "ica",
-      label: "ICA",
-      path: "/ica",
-      perms: ["ica:read", "ica:write"],
-      isActive: (p) => p === "/ica",
-    },
-    {
-      key: "graph",
-      label: "Graph",
-      path: "/admin/graph",
-      perms: ["hierarchy:read", "hierarchy:manage"],
-      isActive: (p) => p === "/admin/graph",
-    },
-    {
-      key: "hierarchy",
-      label: "Hierarchy",
-      path: "/admin/hierarchy",
-      perms: ["hierarchy:read", "hierarchy:manage"],
-      isActive: (p) => p === "/admin/hierarchy",
-    },
-    {
-      key: "programmes",
-      label: "Programmes",
-      path: "/admin/program",
-      perms: ["hierarchy:read", "hierarchy:manage", "timetable:manage"],
-      hideForSuperAdmin: true,
-      isActive: (p) => p === "/admin/program" || p === "/admin/programs",
-    },
-  ],
-};
+const ADMIN_NAV_ITEMS = [
+  {
+    key: "attendance",
+    label: "Attendance",
+    path: "/admin",
+    perms: [
+      "users:read",
+      "users:manage",
+      "attendance:read",
+      "rbac:manage",
+      "hierarchy:read",
+      "hierarchy:manage",
+      "ica:read",
+      "timetable:manage",
+    ],
+    isActive: (p) => p === "/admin" || p === "/",
+  },
+  {
+    key: "ica",
+    label: "ICA",
+    path: "/ica",
+    perms: ["ica:read", "ica:write"],
+    isActive: (p) => p === "/ica",
+  },
+  {
+    key: "graph",
+    label: "Graph",
+    path: "/admin/graph",
+    perms: ["hierarchy:read", "hierarchy:manage"],
+    isActive: (p) => p === "/admin/graph",
+  },
+  {
+    key: "hierarchy",
+    label: "Hierarchy",
+    path: "/admin/hierarchy",
+    perms: ["hierarchy:read", "hierarchy:manage"],
+    isActive: (p) => p === "/admin/hierarchy",
+  },
+  {
+    key: "programmes",
+    label: "Programmes",
+    path: "/admin/program",
+    perms: ["hierarchy:read", "hierarchy:manage", "timetable:manage"],
+    hideForSuperAdmin: true,
+    isActive: (p) => p === "/admin/program" || p === "/admin/programs",
+  },
+];
 
 function AppShell({
   children,
@@ -276,13 +175,9 @@ function AppShell({
   onLogout,
   currentPath,
   onNavigate,
-  homePath = "/",
+  homePath = "/admin",
   user,
   userRole,
-  token,
-  activePortal,
-  availablePortals,
-  onSelectPortal,
   adminTab,
   adminOverview,
   onSelectAdminTab,
@@ -291,18 +186,11 @@ function AppShell({
   const effectiveRole = user?.role || userRole;
   const isSuperAdmin =
     effectiveRole === "admin" && (user?.adminType || "super_admin") === "super_admin";
-  const portals = Array.isArray(availablePortals)
-    ? availablePortals
-    : getUserPortals(userObj);
-  const effectivePortal =
-    activePortal ||
-    portals[0] ||
-    (effectiveRole === "admin" ? "admin" : effectiveRole || null);
 
-  const sidebarItems = (PORTAL_NAV_CONFIG[effectivePortal] || []).filter(
+  const sidebarItems = ADMIN_NAV_ITEMS.filter(
     (item) =>
       (!item.hideForSuperAdmin || !isSuperAdmin) &&
-      canAnyInPortal(userObj, item.perms, effectivePortal)
+      canAnyInPortal(userObj, item.perms, "admin")
   );
 
   const levelMeta = getUserLevelMeta(user || { role: effectiveRole });
@@ -317,128 +205,21 @@ function AppShell({
   const isProfile = currentPath === "/profile";
 
   const [sidebarOpen, setSidebarOpen] = useState(false);
-  const [notifOpen, setNotifOpen] = useState(false);
-  const [notifications, setNotifications] = useState([]);
-  const [unreadCount, setUnreadCount] = useState(0);
-  const notifWrapRef = useRef(null);
-
-  const canUseNotifications =
-    (effectivePortal === "student" || effectivePortal === "faculty") &&
-    canAnyInPortal(userObj, ["notifications:read"], effectivePortal);
-  const notifApiBase =
-    canUseNotifications && effectivePortal === "faculty"
-      ? "/api/faculty/notifications"
-      : canUseNotifications && effectivePortal === "student"
-        ? "/api/student/notifications"
-        : null;
-
-  const loadNotifications = useCallback(async () => {
-    if (!notifApiBase || !token) return;
-    try {
-      const res = await fetch(notifApiBase, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      if (!res.ok) return;
-      const data = await res.json().catch(() => ({}));
-      setNotifications(data.notifications || []);
-      setUnreadCount(data.unreadCount || 0);
-    } catch {
-      // ignore transient polling failure
-    }
-  }, [notifApiBase, token]);
 
   useEffect(() => {
-    if (!notifApiBase || !token) return undefined;
-    let cancelled = false;
-    const fetchNow = async () => {
-      try {
-        const res = await fetch(notifApiBase, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        if (!res.ok || cancelled) return;
-        const data = await res.json().catch(() => ({}));
-        if (cancelled) return;
-        setNotifications(data.notifications || []);
-        setUnreadCount(data.unreadCount || 0);
-      } catch {
-        // ignore transient polling failure
-      }
-    };
-    fetchNow();
-    const unsubscribe = subscribeToEvents(token, {
-      notification_update: () => {
-        if (!cancelled) fetchNow();
-      },
-    });
-    const intervalId = setInterval(fetchNow, 60000);
-    return () => {
-      cancelled = true;
-      unsubscribe();
-      clearInterval(intervalId);
-    };
-  }, [notifApiBase, token, currentPath]);
-
-  useEffect(() => {
-    if (!notifOpen) return undefined;
-    const onDocClick = (e) => {
-      if (notifWrapRef.current && !notifWrapRef.current.contains(e.target)) {
-        setNotifOpen(false);
-      }
-    };
-    document.addEventListener("mousedown", onDocClick);
-    return () => document.removeEventListener("mousedown", onDocClick);
-  }, [notifOpen]);
-
-  useEffect(() => {
-    if (!sidebarOpen && !notifOpen) return undefined;
+    if (!sidebarOpen) return undefined;
     const onKeyDown = (e) => {
       if (e.key === "Escape") {
         setSidebarOpen(false);
-        setNotifOpen(false);
       }
     };
     document.addEventListener("keydown", onKeyDown);
     return () => document.removeEventListener("keydown", onKeyDown);
-  }, [sidebarOpen, notifOpen]);
+  }, [sidebarOpen]);
 
   function handleNavigate(path) {
     setSidebarOpen(false);
-    setNotifOpen(false);
     onNavigate(path);
-  }
-
-  function handlePortalClick(portal) {
-    setSidebarOpen(false);
-    setNotifOpen(false);
-    if (portal !== effectivePortal) {
-      setNotifications([]);
-      setUnreadCount(0);
-    }
-    if (typeof onSelectPortal === "function") {
-      onSelectPortal(portal);
-    }
-  }
-
-  async function markOneRead(n) {
-    if (!n.isRead && token && notifApiBase) {
-      setNotifications((prev) => prev.map((x) => (x.id === n.id ? { ...x, isRead: true } : x)));
-      setUnreadCount((c) => Math.max(0, c - 1));
-      fetch(`${notifApiBase}/${n.id}/read`, {
-        method: "PATCH",
-        headers: { Authorization: `Bearer ${token}` },
-      }).catch(() => {});
-    }
-    handleNavigate("/calendar");
-  }
-
-  async function markAllRead() {
-    if (!token || !notifApiBase) return;
-    setNotifications((prev) => prev.map((x) => ({ ...x, isRead: true })));
-    setUnreadCount(0);
-    fetch(`${notifApiBase}/read-all`, {
-      method: "PATCH",
-      headers: { Authorization: `Bearer ${token}` },
-    }).catch(() => {});
   }
 
   return (
@@ -475,104 +256,11 @@ function AppShell({
             onClick={() => handleNavigate(homePath)}
             title="Go to Dashboard"
           >
-            <SvkmLogo size={30} showText subtitle="Academic Portal" />
+            <SvkmLogo size={30} showText subtitle="Admin Portal" />
           </button>
-
-          {portals.length > 0 && (
-            <nav className="topbar-nav" aria-label="Portal switcher">
-              {portals.map((portal) => {
-                const isActive = portal === effectivePortal;
-                return (
-                  <button
-                    key={portal}
-                    type="button"
-                    className={`topbar-nav-btn portal-switch-btn ${isActive ? "active" : ""}`}
-                    aria-pressed={isActive}
-                    onClick={() => handlePortalClick(portal)}
-                  >
-                    {PORTAL_LABELS[portal] || portal}
-                  </button>
-                );
-              })}
-            </nav>
-          )}
         </div>
 
         <div className="app-topbar-actions">
-          {canUseNotifications && (
-            <div className="notif-wrap" ref={notifWrapRef}>
-              <button
-                type="button"
-                className="notif-bell-btn"
-                aria-label="Test notifications"
-                aria-expanded={notifOpen}
-                onClick={() => {
-                  const next = !notifOpen;
-                  setNotifOpen(next);
-                  if (next) loadNotifications();
-                }}
-              >
-                <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                  <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                  <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                </svg>
-                {unreadCount > 0 && (
-                  <span className="notif-badge">{unreadCount > 99 ? "99+" : unreadCount}</span>
-                )}
-              </button>
-              {notifOpen && (
-                <div className="notif-dropdown" role="dialog" aria-label="Notifications">
-                  <div className="notif-head">
-                    <div className="notif-head-title">
-                      <strong>Notifications</strong>
-                      {unreadCount > 0 && (
-                        <span className="notif-head-pill">{unreadCount} new</span>
-                      )}
-                    </div>
-                    {unreadCount > 0 && (
-                      <button type="button" className="notif-mark-all" onClick={markAllRead}>
-                        Mark all read
-                      </button>
-                    )}
-                  </div>
-                  <div className="notif-list">
-                    {notifications.length === 0 ? (
-                      <div className="notif-empty">
-                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
-                          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
-                        </svg>
-                        <strong>All caught up</strong>
-                        <span>No notifications yet.</span>
-                      </div>
-                    ) : (
-                      notifications.map((n) => {
-                        const meta = NOTIF_META[n.type] || { label: "Update", tone: "blue" };
-                        return (
-                          <button
-                            key={n.id}
-                            type="button"
-                            className={`notif-item ${n.isRead ? "" : "unread"}`}
-                            onClick={() => markOneRead(n)}
-                          >
-                            <div className="notif-item-top">
-                              <span className={`notif-type-pill ${meta.tone}`}>{meta.label}</span>
-                              <span className="notif-time">{formatNotifTime(n.createdAt)}</span>
-                            </div>
-                            <div className="notif-item-title-row">
-                              {!n.isRead && <span className="notif-unread-dot" aria-hidden="true" />}
-                              <strong>{n.title}</strong>
-                            </div>
-                            <p>{n.message}</p>
-                          </button>
-                        );
-                      })
-                    )}
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
           <button
             type="button"
             className={`topbar-user-chip ${isProfile ? "active" : ""}`}
@@ -616,7 +304,7 @@ function AppShell({
             <SvkmLogo
               size={24}
               showText
-              subtitle={PORTAL_LABELS[effectivePortal] || "Academic Portal"}
+              subtitle="Admin Portal"
             />
             <button
               type="button"
@@ -631,13 +319,11 @@ function AppShell({
             </button>
           </div>
 
-          {effectivePortal && !(effectivePortal === "admin" && onSelectAdminTab) && (
-            <div className="sidebar-section-label">
-              {PORTAL_LABELS[effectivePortal] || effectivePortal}
-            </div>
+          {!onSelectAdminTab && (
+            <div className="sidebar-section-label">Admin Portal</div>
           )}
 
-          {effectivePortal === "admin" && onSelectAdminTab ? (
+          {onSelectAdminTab ? (
             <nav className="sidebar-nav" aria-label="Main navigation">
               {ADMIN_NAV_SECTIONS.map((section) => {
                 const adminType = userObj?.role === "admin" ? userObj?.adminType || "super_admin" : null;
@@ -665,7 +351,6 @@ function AppShell({
                           aria-current={isActive ? "page" : undefined}
                           onClick={() => {
                             setSidebarOpen(false);
-                            setNotifOpen(false);
                             onSelectAdminTab(item.tab);
                           }}
                         >
@@ -682,12 +367,10 @@ function AppShell({
                   </div>
                 );
               })}
-              {sidebarItems.filter((item) => item.key !== "dashboard").length > 0 && (
+              {sidebarItems.length > 0 && (
                 <div className="sidebar-admin-group">
                   <div className="sidebar-section-label">VIEWS</div>
-                  {sidebarItems
-                    .filter((item) => item.key !== "dashboard")
-                    .map((item) => {
+                  {sidebarItems.map((item) => {
                       const active = item.isActive(currentPath);
                       return (
                         <button

@@ -162,7 +162,7 @@ function ResetPassword({ onBackToLogin, theme, onToggleTheme }) {
           <div className="login-logo-row">
             <SvkmLogo size={44} />
           </div>
-          <span className="login-brand">SVKM Academic Portal</span>
+          <span className="login-brand">SVKM Admin Portal</span>
           <h1>Reset Password</h1>
           <p>
             {step === 1 && "Enter your email to receive a 30-second OTP."}
