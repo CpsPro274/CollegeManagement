@@ -101,7 +101,7 @@ app.use(
   ["/api/auth/login", "/api/auth/forgot-password", "/api/auth/verify-otp", "/api/auth/reset-password"],
   createRateLimiter({ windowMs: 60 * 1000, max: 30 })
 );
-
+console.log("Configured rate limiting for auth endpoints");
 app.get("/api/health", (_req, res) => {
   const connected = mongoose.connection.readyState === 1;
   return res.status(connected ? 200 : 503).json({
