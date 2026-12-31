@@ -28,31 +28,37 @@ function isMailerAvailable() {
   return isSmtpConfigured() || isDevOtpAllowed();
 }
 
+function createTransporter() {
+  if (!process.env.SMTP_HOST || !process.env.SMTP_USER || !process.env.SMTP_PASS) {
+    return null;
+  }
+  const nodemailer = loadNodemailer();
+  if (!nodemailer) return null;
+
+  return nodemailer.createTransport({
+    host: process.env.SMTP_HOST,
+    port: Number(process.env.SMTP_PORT || 587),
+    secure: Number(process.env.SMTP_PORT) === 465,
+    auth: {
+      user: process.env.SMTP_USER,
+      pass: process.env.SMTP_PASS,
+    },
+  });
+}
+
 async function sendOtpEmail(toEmail, otp) {
-  if (process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS) {
-    const nodemailer = loadNodemailer();
-    if (nodemailer) {
-      const transporter = nodemailer.createTransport({
-        host: process.env.SMTP_HOST,
-        port: Number(process.env.SMTP_PORT || 587),
-        secure: Number(process.env.SMTP_PORT) === 465,
-        auth: {
-          user: process.env.SMTP_USER,
-          pass: process.env.SMTP_PASS,
-        },
-      });
+  const transporter = createTransporter();
+  if (transporter) {
+    await transporter.sendMail({
+      from: process.env.SMTP_FROM || process.env.SMTP_USER,
+      to: toEmail,
+      subject: "SVKM Portal — Password Reset OTP",
+      text: `Your SVKM password reset OTP is ${otp}. It expires in 30 seconds.`,
+      html: `<p>Your SVKM password reset OTP is <strong>${otp}</strong>.</p><p>This OTP expires in <strong>30 seconds</strong>.</p>`,
+    });
 
-      await transporter.sendMail({
-        from: process.env.SMTP_FROM || process.env.SMTP_USER,
-        to: toEmail,
-        subject: "SVKM Portal — Password Reset OTP",
-        text: `Your SVKM password reset OTP is ${otp}. It expires in 30 seconds.`,
-        html: `<p>Your SVKM password reset OTP is <strong>${otp}</strong>.</p><p>This OTP expires in <strong>30 seconds</strong>.</p>`,
-      });
-
-      logger.info("OTP email sent via SMTP", { toEmail });
-      return { sentVia: "smtp" };
-    }
+    logger.info("OTP email sent via SMTP", { toEmail });
+    return { sentVia: "smtp" };
   }
 
   if (isDevOtpAllowed()) {
@@ -67,21 +73,11 @@ async function sendOtpEmail(toEmail, otp) {
 }
 
 async function sendTestNotificationEmail(toEmails, { subject, text }) {
-  if (!isSmtpConfigured() || !Array.isArray(toEmails) || toEmails.length === 0) {
+  if (!Array.isArray(toEmails) || toEmails.length === 0) {
     return { sent: 0 };
   }
-  const nodemailer = loadNodemailer();
-  if (!nodemailer) return { sent: 0 };
-
-  const transporter = nodemailer.createTransport({
-    host: process.env.SMTP_HOST,
-    port: Number(process.env.SMTP_PORT || 587),
-    secure: Number(process.env.SMTP_PORT) === 465,
-    auth: {
-      user: process.env.SMTP_USER,
-      pass: process.env.SMTP_PASS,
-    },
-  });
+  const transporter = createTransporter();
+  if (!transporter) return { sent: 0 };
 
   await transporter.sendMail({
     from: process.env.SMTP_FROM || process.env.SMTP_USER,

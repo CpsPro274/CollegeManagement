@@ -331,18 +331,25 @@ router.post("/roles", async (req, res) => {
   }
 });
 
+async function findActiveRole(id, res) {
+  if (!mongoose.Types.ObjectId.isValid(id)) {
+    res.status(400).json({ message: "Invalid role id" });
+    return null;
+  }
+
+  const role = await Role.findOne({ _id: id, isDeleted: { $ne: true } });
+  if (!role) {
+    res.status(404).json({ message: "Role not found" });
+    return null;
+  }
+  return role;
+}
+
 // PATCH /api/rbac/roles/:id
 router.patch("/roles/:id", async (req, res) => {
   try {
-    const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: "Invalid role id" });
-    }
-
-    const role = await Role.findOne({ _id: id, isDeleted: { $ne: true } });
-    if (!role) {
-      return res.status(404).json({ message: "Role not found" });
-    }
+    const role = await findActiveRole(req.params.id, res);
+    if (!role) return;
 
     const { name, description, isActive } = req.body || {};
     if (typeof name === "string") {
@@ -375,15 +382,8 @@ router.patch("/roles/:id", async (req, res) => {
 // DELETE /api/rbac/roles/:id
 router.delete("/roles/:id", async (req, res) => {
   try {
-    const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: "Invalid role id" });
-    }
-
-    const role = await Role.findOne({ _id: id, isDeleted: { $ne: true } });
-    if (!role) {
-      return res.status(404).json({ message: "Role not found" });
-    }
+    const role = await findActiveRole(req.params.id, res);
+    if (!role) return;
 
     if (role.isSystem) {
       return res.status(400).json({ message: "System roles cannot be deleted" });
@@ -405,15 +405,8 @@ router.delete("/roles/:id", async (req, res) => {
 // PUT /api/rbac/roles/:id/permissions
 router.put("/roles/:id/permissions", async (req, res) => {
   try {
-    const { id } = req.params;
-    if (!mongoose.Types.ObjectId.isValid(id)) {
-      return res.status(400).json({ message: "Invalid role id" });
-    }
-
-    const role = await Role.findOne({ _id: id, isDeleted: { $ne: true } });
-    if (!role) {
-      return res.status(404).json({ message: "Role not found" });
-    }
+    const role = await findActiveRole(req.params.id, res);
+    if (!role) return;
 
     const body = req.body || {};
     const { portal, portalPermissions, permissionIds, permissionKeys } = body;

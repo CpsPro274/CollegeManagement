@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import HierarchyTierIcon from "../components/HierarchyTierIcon";
 import TimetableUploadModal from "../components/TimetableUploadModal";
 import { PORTALS, PORTAL_LABELS, canAnyInPortal, canInPortal } from "../utils/rbac";
 import "./AdminHierarchy.css";
@@ -194,6 +195,58 @@ function getDefaultAttendanceTimes() {
   return { startTime: `${datePart}T09:00`, endTime: `${datePart}T10:00`, hours: 1 };
 }
 
+function DebouncedSearchInput({ value, onChange, delay = 250, ...inputProps }) {
+  const inputRef = useRef(null);
+  const timerRef = useRef(null);
+  const lastEmittedRef = useRef(value);
+
+  useEffect(() => {
+    if (inputRef.current && value !== lastEmittedRef.current && inputRef.current.value !== value) {
+      inputRef.current.value = value;
+      lastEmittedRef.current = value;
+    }
+  }, [value]);
+
+  useEffect(() => () => clearTimeout(timerRef.current), []);
+
+  const commit = (next) => {
+    clearTimeout(timerRef.current);
+    lastEmittedRef.current = next;
+    onChange(next);
+  };
+
+  return (
+    <input
+      {...inputProps}
+      ref={inputRef}
+      defaultValue={value}
+      onChange={(e) => {
+        const next = e.target.value;
+        clearTimeout(timerRef.current);
+        if (next === "") {
+          commit("");
+        } else {
+          timerRef.current = setTimeout(() => commit(next), delay);
+        }
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") {
+          commit(e.currentTarget.value);
+        }
+      }}
+    />
+  );
+}
+
+const LOCAL_DATE_TIME_FMT = new Intl.DateTimeFormat(undefined, {
+  year: "numeric",
+  month: "numeric",
+  day: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  second: "2-digit",
+});
+
 function formatFieldValue(k, v) {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
@@ -209,7 +262,7 @@ function formatFieldValue(k, v) {
     k.endsWith("At")
   ) {
     const d = new Date(v);
-    return Number.isNaN(d.getTime()) ? String(v) : d.toLocaleString();
+    return Number.isNaN(d.getTime()) ? String(v) : LOCAL_DATE_TIME_FMT.format(d);
   }
   if (Array.isArray(v)) {
     if (!v.length) return "—";
@@ -568,42 +621,6 @@ function getProgrammeHierarchy(item, lookups) {
   };
 }
 
-function HierarchyTierIcon({ tier }) {
-  if (tier === "org") {
-    return (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M6 22V4a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v18Z" />
-        <path d="M6 12H4a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h2" />
-        <path d="M18 9h2a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-2" />
-        <path d="M10 6h4M10 10h4M10 14h4M10 18h4" />
-      </svg>
-    );
-  }
-  if (tier === "inst") {
-    return (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <rect x="9" y="3" width="6" height="5" rx="1" />
-        <rect x="3" y="16" width="6" height="5" rx="1" />
-        <rect x="15" y="16" width="6" height="5" rx="1" />
-        <path d="M12 8v4M6 16v-4h12v4" />
-      </svg>
-    );
-  }
-  if (tier === "college") {
-    return (
-      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-        <path d="M3 21h18M4 10h16M6 10v11M10 10v11M14 10v11M18 10v11M12 3l9 7H3z" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M22 10v6M2 10l10-5 10 5-10 5z" />
-      <path d="M6 12v5c3 3 9 3 12 0v-5" />
-    </svg>
-  );
-}
-
 function HierarchyAncestry({ chain }) {
   if (!chain?.length) return null;
   return (
@@ -618,7 +635,7 @@ function HierarchyAncestry({ chain }) {
           >
             {idx > 0 && <span className="hg-ancestry-arrow">↳</span>}
             <span className={`hg-ancestry-icon tier-${anc.tierKey}`}>
-              <HierarchyTierIcon tier={anc.tierKey} />
+              <HierarchyTierIcon tier={anc.tierKey} size={14} />
             </span>
             <strong>{anc.name}</strong>
             <small>{anc.tierLabel}</small>
@@ -852,7 +869,8 @@ function AdminPage({
   const [modalError, setModalError] = useState("");
   const [saving, setSaving] = useState(false);
 
-  const requestKey = `${activeTab}:${includeDeleted}:${reloadTick}`;
+  const trimmedSearch = search.trim();
+  const requestKey = `${activeTab}:${includeDeleted}:${trimmedSearch}:${reloadTick}`;
   const loading = loadedKey !== requestKey;
 
   const headers = useMemo(
@@ -920,7 +938,12 @@ function AdminPage({
     const tab = TABS.find((t) => t.key === activeTab);
     (async () => {
       try {
-        const data = await apiCall(`${tab.endpoint}?includeDeleted=${includeDeleted}&limit=60`);
+        const params = new URLSearchParams({
+          includeDeleted: String(includeDeleted),
+          limit: "60",
+        });
+        if (trimmedSearch) params.set("q", trimmedSearch);
+        const data = await apiCall(`${tab.endpoint}?${params.toString()}`);
         if (!active) return;
         const loadedItems = data.items || [];
         setItems(loadedItems);
@@ -941,7 +964,7 @@ function AdminPage({
     return () => {
       active = false;
     };
-  }, [activeTab, includeDeleted, requestKey, apiCall, programmesOnly, canAccessTab]);
+  }, [activeTab, includeDeleted, trimmedSearch, requestKey, apiCall, programmesOnly, canAccessTab]);
 
   const handleLoadMore = useCallback(async () => {
     if (loadingMore || !paginationMeta.hasMore || !paginationMeta.nextCursor) return;
@@ -949,11 +972,13 @@ function AdminPage({
     if (!tab) return;
     setLoadingMore(true);
     try {
-      const data = await apiCall(
-        `${tab.endpoint}?includeDeleted=${includeDeleted}&limit=60&cursor=${encodeURIComponent(
-          paginationMeta.nextCursor
-        )}`
-      );
+      const params = new URLSearchParams({
+        includeDeleted: String(includeDeleted),
+        limit: "60",
+        cursor: paginationMeta.nextCursor,
+      });
+      if (trimmedSearch) params.set("q", trimmedSearch);
+      const data = await apiCall(`${tab.endpoint}?${params.toString()}`);
       const nextItems = data.items || [];
       setItems((prev) => {
         const seen = new Set(prev.map((x) => String(x._id)));
@@ -971,7 +996,7 @@ function AdminPage({
     } finally {
       setLoadingMore(false);
     }
-  }, [loadingMore, paginationMeta, activeTab, includeDeleted, apiCall]);
+  }, [loadingMore, paginationMeta, activeTab, includeDeleted, trimmedSearch, apiCall]);
 
   useEffect(() => {
     const el = loadMoreRef.current;
@@ -1129,24 +1154,20 @@ function AdminPage({
   const currentTabMeta = TABS.find((t) => t.key === activeTab);
 
   const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
+    if (!programmesOnly) return items;
     return items.filter((item) => {
-      if (programmesOnly && programLevel !== "All levels" && item.level !== programLevel) return false;
-      if (programmesOnly && deliveryMode !== "All modes" && item.deliveryMode !== deliveryMode) return false;
+      if (programLevel !== "All levels" && item.level !== programLevel) return false;
+      if (deliveryMode !== "All modes" && item.deliveryMode !== deliveryMode) return false;
       if (
-        programmesOnly &&
         organizationFilter &&
         item.collegeId?.institutionId?._id !== organizationFilter &&
         item.collegeId?.institutionId?.organizationId?._id !== organizationFilter
       ) {
         return false;
       }
-      if (!q) return true;
-      const title = renderTitle(activeTab, item);
-      const values = getAllItemFields(item).map(([, v]) => v);
-      return [title, ...values].join(" ").toLowerCase().includes(q);
+      return true;
     });
-  }, [items, search, activeTab, programmesOnly, programLevel, deliveryMode, organizationFilter]);
+  }, [items, programmesOnly, programLevel, deliveryMode, organizationFilter]);
 
   const activeOrganizations = useMemo(
     () => lookups.organizations.filter((x) => !x.isDeleted),
@@ -1527,14 +1548,13 @@ function AdminPage({
     }
   }
 
-  async function handleSoftDelete(id) {
-    if (!window.confirm("Soft-delete this record? You can restore it later.")) return false;
+  async function runRecordAction(id, suffix, method, toastMsg) {
     setError("");
     setModalError("");
     setToast("");
     try {
-      await apiCall(`${currentTabMeta.endpoint}/${id}`, { method: "DELETE" });
-      setToast("Record soft-deleted.");
+      await apiCall(`${currentTabMeta.endpoint}/${id}${suffix}`, { method });
+      setToast(toastMsg);
       setEditor((prev) => (prev?.id === id ? null : prev));
       refreshAll();
       return true;
@@ -1545,21 +1565,95 @@ function AdminPage({
     }
   }
 
-  async function handleRestore(id) {
-    setError("");
-    setModalError("");
-    setToast("");
-    try {
-      await apiCall(`${currentTabMeta.endpoint}/${id}/restore`, { method: "POST" });
-      setToast("Record restored.");
-      setEditor((prev) => (prev?.id === id ? null : prev));
-      refreshAll();
-      return true;
-    } catch (err) {
-      setError(err.message);
-      setModalError(err.message);
-      return false;
-    }
+  async function handleSoftDelete(id) {
+    if (!window.confirm("Soft-delete this record? You can restore it later.")) return false;
+    return runRecordAction(id, "", "DELETE", "Record soft-deleted.");
+  }
+
+  function handleRestore(id) {
+    return runRecordAction(id, "/restore", "POST", "Record restored.");
+  }
+
+  function renderItemActions(item) {
+    if (!canManageActiveTab) return null;
+    return (
+      <>
+        <button type="button" className="mini-btn" onClick={() => openEdit(item)}>
+          Edit
+        </button>
+        {activeTab === "users" && canManageRbac && !item.isDeleted && (
+          <select
+            className="rbac-user-role-select"
+            aria-label={`Assign RBAC role for ${item.name}`}
+            value={item.roleId?._id || item.roleId || ""}
+            disabled={assigningUserId === item._id}
+            onChange={(e) => handleAssignUserRole(item._id, e.target.value)}
+          >
+            <option value="">Assign RBAC Role...</option>
+            {rbacRoles
+              .filter((r) => !r.isDeleted && r.isActive !== false)
+              .map((r) => (
+                <option key={r._id} value={r._id}>
+                  {r.name} ({r.code})
+                </option>
+              ))}
+          </select>
+        )}
+        {activeTab === "academic" && !item.isDeleted && (
+          <button
+            type="button"
+            className="mini-btn accent"
+            onClick={() => {
+              setModalError("");
+              setMoveModal({
+                recordId: item._id,
+                division: item.division,
+                batch: item.batch,
+                semester: item.semester,
+                academicYear: item.academicYear,
+                programmeId: item.programmeId?._id || item.programmeId,
+                status: item.status,
+              });
+            }}
+          >
+            Move Div/Batch
+          </button>
+        )}
+        {activeTab === "allocations" && !item.isDeleted && (
+          <button
+            type="button"
+            className="mini-btn accent"
+            onClick={() => {
+              setModalError("");
+              setReassignModal({
+                id: item._id,
+                teacherId: item.teacherId?._id || item.teacherId,
+                syncSessions: true,
+              });
+            }}
+          >
+            Reassign
+          </button>
+        )}
+        {!item.isDeleted ? (
+          <button
+            type="button"
+            className="mini-btn danger"
+            onClick={() => handleSoftDelete(item._id)}
+          >
+            Delete
+          </button>
+        ) : (
+          <button
+            type="button"
+            className="mini-btn restore"
+            onClick={() => handleRestore(item._id)}
+          >
+            Restore
+          </button>
+        )}
+      </>
+    );
   }
 
   function handleCardClick(e, item) {
@@ -2262,11 +2356,12 @@ function AdminPage({
                 ▽ &nbsp;Filters⌄
               </button>
               <div className="programs-global-search-wrap">
-                <input
+                <DebouncedSearchInput
+                  key={`${activeTab}:global`}
                   className="programs-global-search"
                   aria-label="Search or jump to"
                   placeholder="⌕  Search or jump to..."
-                  onChange={(event) => setSearch(event.target.value)}
+                  onChange={setSearch}
                   value={search}
                 />
                 <kbd>Ctrl K</kbd>
@@ -2279,13 +2374,14 @@ function AdminPage({
           </div>
         )}
         <div className="admin-toolbar">
-          <input
+          <DebouncedSearchInput
+            key={activeTab}
             type="search"
             className="admin-search"
             aria-label={`Search ${currentTabMeta.label}`}
             placeholder={`Search ${currentTabMeta.label}...`}
             value={search}
-            onChange={(e) => setSearch(e.target.value)}
+            onChange={setSearch}
           />
         {canManageTimetable && (
           <button
@@ -2582,86 +2678,7 @@ function AdminPage({
                       </div>
                     ))}
                   </div>
-                  <div className="admin-grid-actions">
-                    {canManageActiveTab && (
-                    <>
-                    <button type="button" className="mini-btn" onClick={() => openEdit(item)}>
-                      Edit
-                    </button>
-                    {activeTab === "users" && canManageRbac && !item.isDeleted && (
-                      <select
-                        className="rbac-user-role-select"
-                        aria-label={`Assign RBAC role for ${item.name}`}
-                        value={item.roleId?._id || item.roleId || ""}
-                        disabled={assigningUserId === item._id}
-                        onChange={(e) => handleAssignUserRole(item._id, e.target.value)}
-                      >
-                        <option value="">Assign RBAC Role...</option>
-                        {rbacRoles
-                          .filter((r) => !r.isDeleted && r.isActive !== false)
-                          .map((r) => (
-                            <option key={r._id} value={r._id}>
-                              {r.name} ({r.code})
-                            </option>
-                          ))}
-                      </select>
-                    )}
-                    {activeTab === "academic" && !item.isDeleted && (
-                      <button
-                        type="button"
-                        className="mini-btn accent"
-                        onClick={() => {
-                          setModalError("");
-                          setMoveModal({
-                            recordId: item._id,
-                            division: item.division,
-                            batch: item.batch,
-                            semester: item.semester,
-                            academicYear: item.academicYear,
-                            programmeId: item.programmeId?._id || item.programmeId,
-                            status: item.status,
-                          });
-                        }}
-                      >
-                        Move Div/Batch
-                      </button>
-                    )}
-                    {activeTab === "allocations" && !item.isDeleted && (
-                      <button
-                        type="button"
-                        className="mini-btn accent"
-                        onClick={() => {
-                          setModalError("");
-                          setReassignModal({
-                            id: item._id,
-                            teacherId: item.teacherId?._id || item.teacherId,
-                            syncSessions: true,
-                          });
-                        }}
-                      >
-                        Reassign
-                      </button>
-                    )}
-                    {!item.isDeleted ? (
-                      <button
-                        type="button"
-                        className="mini-btn danger"
-                        onClick={() => handleSoftDelete(item._id)}
-                      >
-                        Delete
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="mini-btn restore"
-                        onClick={() => handleRestore(item._id)}
-                      >
-                        Restore
-                      </button>
-                    )}
-                    </>
-                    )}
-                  </div>
+                  <div className="admin-grid-actions">{renderItemActions(item)}</div>
                   </>
                   )}
                 </div>
@@ -2709,86 +2726,7 @@ function AdminPage({
                       <td>
                         <span className={`pill ${pillCls}`}>{label}</span>
                       </td>
-                      <td className="cell-actions">
-                        {canManageActiveTab && (
-                        <>
-                        <button type="button" className="mini-btn" onClick={() => openEdit(item)}>
-                          Edit
-                        </button>
-                        {activeTab === "users" && canManageRbac && !item.isDeleted && (
-                          <select
-                            className="rbac-user-role-select"
-                            aria-label={`Assign RBAC role for ${item.name}`}
-                            value={item.roleId?._id || item.roleId || ""}
-                            disabled={assigningUserId === item._id}
-                            onChange={(e) => handleAssignUserRole(item._id, e.target.value)}
-                          >
-                            <option value="">Assign RBAC Role...</option>
-                            {rbacRoles
-                              .filter((r) => !r.isDeleted && r.isActive !== false)
-                              .map((r) => (
-                                <option key={r._id} value={r._id}>
-                                  {r.name} ({r.code})
-                                </option>
-                              ))}
-                          </select>
-                        )}
-                        {activeTab === "academic" && !item.isDeleted && (
-                          <button
-                            type="button"
-                            className="mini-btn accent"
-                            onClick={() => {
-                              setModalError("");
-                              setMoveModal({
-                                recordId: item._id,
-                                division: item.division,
-                                batch: item.batch,
-                                semester: item.semester,
-                                academicYear: item.academicYear,
-                                programmeId: item.programmeId?._id || item.programmeId,
-                                status: item.status,
-                              });
-                            }}
-                          >
-                            Move Div/Batch
-                          </button>
-                        )}
-                        {activeTab === "allocations" && !item.isDeleted && (
-                          <button
-                            type="button"
-                            className="mini-btn accent"
-                            onClick={() => {
-                              setModalError("");
-                              setReassignModal({
-                                id: item._id,
-                                teacherId: item.teacherId?._id || item.teacherId,
-                                syncSessions: true,
-                              });
-                            }}
-                          >
-                            Reassign
-                          </button>
-                        )}
-                        {!item.isDeleted ? (
-                          <button
-                            type="button"
-                            className="mini-btn danger"
-                            onClick={() => handleSoftDelete(item._id)}
-                          >
-                            Delete
-                          </button>
-                        ) : (
-                          <button
-                            type="button"
-                            className="mini-btn restore"
-                            onClick={() => handleRestore(item._id)}
-                          >
-                            Restore
-                          </button>
-                        )}
-                        </>
-                        )}
-                      </td>
+                      <td className="cell-actions">{renderItemActions(item)}</td>
                     </tr>
                   );
                 })}
@@ -3210,6 +3148,94 @@ function ReadOnlyFields({ tab, item, lookups }) {
   );
 }
 
+function EditorSelectField({ label, value, onChange, placeholder, options, formatLabel }) {
+  return (
+    <label>
+      {label}
+      <select value={value || ""} onChange={(e) => onChange(e.target.value)} required>
+        <option value="" disabled>
+          {placeholder}
+        </option>
+        {options.map((item) => (
+          <option key={item._id} value={item._id}>
+            {item._fallbackLabel || optionLabel(item, formatLabel(item))}
+          </option>
+        ))}
+      </select>
+    </label>
+  );
+}
+
+function AcademicTermFields({ data, upd }) {
+  return (
+    <>
+      <label>
+        Academic Year
+        <input
+          value={data.academicYear || ""}
+          placeholder="YYYY-YY"
+          onChange={(e) => upd("academicYear", e.target.value)}
+          required
+        />
+      </label>
+      <label>
+        Semester
+        <input
+          type="number"
+          min={1}
+          max={16}
+          value={data.semester ?? 3}
+          onChange={(e) => upd("semester", Number(e.target.value))}
+          required
+        />
+      </label>
+    </>
+  );
+}
+
+function DivisionTypeBatchFields({ data, setData, upd }) {
+  const isTheory = (data.type || "Theory") === "Theory";
+  return (
+    <>
+      <label>
+        Division
+        <input
+          value={data.division || ""}
+          onChange={(e) => upd("division", e.target.value.toUpperCase())}
+          required
+        />
+      </label>
+      <label>
+        Type
+        <select
+          value={data.type || "Theory"}
+          onChange={(e) => {
+            const nextType = e.target.value;
+            setData({
+              ...data,
+              type: nextType,
+              batch: nextType === "Theory" ? "" : data.batch || "",
+            });
+          }}
+        >
+          <option value="Theory">Theory</option>
+          <option value="Lab">Lab</option>
+        </select>
+      </label>
+      <label>
+        Batch
+        <input
+          value={isTheory ? "" : data.batch || ""}
+          onChange={(e) => upd("batch", e.target.value.toUpperCase())}
+          disabled={isTheory}
+          required={!isTheory}
+          placeholder={isTheory ? "All batches (stored as null)" : "e.g. A1"}
+        />
+      </label>
+    </>
+  );
+}
+
 function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false }) {
   const [studentToAdd, setStudentToAdd] = useState("");
   const upd = (k, v) => setData({ ...data, [k]: v });
@@ -3469,23 +3495,14 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
             required
           />
         </label>
-        <label>
-          Organization
-          <select
-            value={data.organizationId || ""}
-            onChange={(e) => upd("organizationId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Organization
-            </option>
-            {orgOptions.map((o) => (
-              <option key={o._id} value={o._id}>
-                {o._fallbackLabel || optionLabel(o, `${o.organizationCode} — ${o.name}`)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <EditorSelectField
+          label="Organization"
+          value={data.organizationId}
+          onChange={(v) => upd("organizationId", v)}
+          placeholder="Select Organization"
+          options={orgOptions}
+          formatLabel={(o) => `${o.organizationCode} — ${o.name}`}
+        />
       </div>
     );
   }
@@ -3509,23 +3526,14 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
             required
           />
         </label>
-        <label>
-          Institution
-          <select
-            value={data.institutionId || ""}
-            onChange={(e) => upd("institutionId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Institution
-            </option>
-            {instOptions.map((i) => (
-              <option key={i._id} value={i._id}>
-                {i._fallbackLabel || optionLabel(i, `${i.institutionCode} — ${i.name}`)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <EditorSelectField
+          label="Institution"
+          value={data.institutionId}
+          onChange={(v) => upd("institutionId", v)}
+          placeholder="Select Institution"
+          options={instOptions}
+          formatLabel={(i) => `${i.institutionCode} — ${i.name}`}
+        />
       </div>
     );
   }
@@ -3550,40 +3558,22 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
           />
         </label>
         {data.level !== undefined && <><label>Program Level<select value={data.level} onChange={(e) => upd("level", e.target.value)}>{["Undergraduate", "Postgraduate", "Diploma"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Delivery Mode<select value={data.deliveryMode} onChange={(e) => upd("deliveryMode", e.target.value)}>{["On Campus", "Online", "Hybrid"].map((value) => <option key={value}>{value}</option>)}</select></label><label>Credits<input type="number" min="1" value={data.credits} onChange={(e) => upd("credits", Number(e.target.value))} /></label></>}
-        <label>
-          College
-          <select
-            value={data.collegeId || ""}
-            onChange={(e) => upd("collegeId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select College (required)
-            </option>
-            {collegeOptions.map((c) => (
-              <option key={c._id} value={c._id}>
-                {c._fallbackLabel || optionLabel(c, `${c.collegeCode} — ${c.name}`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          HOD
-          <select
-            value={data.hodId || ""}
-            onChange={(e) => upd("hodId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select HOD (required)
-            </option>
-            {facultyOptions.map((f) => (
-              <option key={f._id} value={f._id}>
-                {f._fallbackLabel || optionLabel(f, `${f.name} (${f.sapId})`)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <EditorSelectField
+          label="College"
+          value={data.collegeId}
+          onChange={(v) => upd("collegeId", v)}
+          placeholder="Select College (required)"
+          options={collegeOptions}
+          formatLabel={(c) => `${c.collegeCode} — ${c.name}`}
+        />
+        <EditorSelectField
+          label="HOD"
+          value={data.hodId}
+          onChange={(v) => upd("hodId", v)}
+          placeholder="Select HOD (required)"
+          options={facultyOptions}
+          formatLabel={(f) => `${f.name} (${f.sapId})`}
+        />
       </div>
     );
   }
@@ -3657,60 +3647,23 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
   if (tab === "offerings") {
     return (
       <div className="form-grid">
-        <label>
-          Subject
-          <select
-            value={data.subjectId || ""}
-            onChange={(e) => upd("subjectId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Subject
-            </option>
-            {subjectOptions.map((s) => (
-              <option key={s._id} value={s._id}>
-                {s._fallbackLabel || optionLabel(s, `${s.subjectCode} (${s.syllabusYear})`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Programme
-          <select
-            value={data.programmeId || ""}
-            onChange={(e) => upd("programmeId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Programme
-            </option>
-            {progOptions.map((p) => (
-              <option key={p._id} value={p._id}>
-                {p._fallbackLabel || optionLabel(p, p.programmeCode)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Academic Year
-          <input
-            value={data.academicYear || ""}
-            placeholder="YYYY-YY"
-            onChange={(e) => upd("academicYear", e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Semester
-          <input
-            type="number"
-            min={1}
-            max={16}
-            value={data.semester ?? 3}
-            onChange={(e) => upd("semester", Number(e.target.value))}
-            required
-          />
-        </label>
+        <EditorSelectField
+          label="Subject"
+          value={data.subjectId}
+          onChange={(v) => upd("subjectId", v)}
+          placeholder="Select Subject"
+          options={subjectOptions}
+          formatLabel={(s) => `${s.subjectCode} (${s.syllabusYear})`}
+        />
+        <EditorSelectField
+          label="Programme"
+          value={data.programmeId}
+          onChange={(v) => upd("programmeId", v)}
+          placeholder="Select Programme"
+          options={progOptions}
+          formatLabel={(p) => p.programmeCode}
+        />
+        <AcademicTermFields data={data} upd={upd} />
         <label>
           Start Date
           <input
@@ -3742,115 +3695,34 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
   }
 
   if (tab === "allocations") {
-    const isTheory = (data.type || "Theory") === "Theory";
     return (
       <div className="form-grid">
-        <label>
-          Teacher
-          <select
-            value={data.teacherId || ""}
-            onChange={(e) => upd("teacherId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Teacher
-            </option>
-            {teacherOptions.map((f) => (
-              <option key={f._id} value={f._id}>
-                {f._fallbackLabel || optionLabel(f, `${f.name} (${f.sapId})`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Subject
-          <select
-            value={data.subjectId || ""}
-            onChange={(e) => upd("subjectId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Subject
-            </option>
-            {subjectOptions.map((s) => (
-              <option key={s._id} value={s._id}>
-                {s._fallbackLabel || optionLabel(s, s.subjectCode)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Programme
-          <select
-            value={data.programmeId || ""}
-            onChange={(e) => upd("programmeId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Programme
-            </option>
-            {progOptions.map((p) => (
-              <option key={p._id} value={p._id}>
-                {p._fallbackLabel || optionLabel(p, p.programmeCode)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Academic Year
-          <input
-            value={data.academicYear || ""}
-            placeholder="YYYY-YY"
-            onChange={(e) => upd("academicYear", e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Semester
-          <input
-            type="number"
-            min={1}
-            max={16}
-            value={data.semester ?? 3}
-            onChange={(e) => upd("semester", Number(e.target.value))}
-            required
-          />
-        </label>
-        <label>
-          Division
-          <input
-            value={data.division || ""}
-            onChange={(e) => upd("division", e.target.value.toUpperCase())}
-            required
-          />
-        </label>
-        <label>
-          Type
-          <select
-            value={data.type || "Theory"}
-            onChange={(e) => {
-              const nextType = e.target.value;
-              setData({
-                ...data,
-                type: nextType,
-                batch: nextType === "Theory" ? "" : data.batch || "",
-              });
-            }}
-          >
-            <option value="Theory">Theory</option>
-            <option value="Lab">Lab</option>
-          </select>
-        </label>
-        <label>
-          Batch
-          <input
-            value={isTheory ? "" : data.batch || ""}
-            onChange={(e) => upd("batch", e.target.value.toUpperCase())}
-            disabled={isTheory}
-            required={!isTheory}
-            placeholder={isTheory ? "All batches (stored as null)" : "e.g. A1"}
-          />
-        </label>
+        <EditorSelectField
+          label="Teacher"
+          value={data.teacherId}
+          onChange={(v) => upd("teacherId", v)}
+          placeholder="Select Teacher"
+          options={teacherOptions}
+          formatLabel={(f) => `${f.name} (${f.sapId})`}
+        />
+        <EditorSelectField
+          label="Subject"
+          value={data.subjectId}
+          onChange={(v) => upd("subjectId", v)}
+          placeholder="Select Subject"
+          options={subjectOptions}
+          formatLabel={(s) => s.subjectCode}
+        />
+        <EditorSelectField
+          label="Programme"
+          value={data.programmeId}
+          onChange={(v) => upd("programmeId", v)}
+          placeholder="Select Programme"
+          options={progOptions}
+          formatLabel={(p) => p.programmeCode}
+        />
+        <AcademicTermFields data={data} upd={upd} />
+        <DivisionTypeBatchFields data={data} setData={setData} upd={upd} />
       </div>
     );
   }
@@ -3859,79 +3731,33 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
     const isAcademic = tab === "academic";
     return (
       <div className="form-grid">
-        <label>
-          Student
-          <select
-            value={data.studentId || ""}
-            onChange={(e) => upd("studentId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Student
-            </option>
-            {studentOptions.map((s) => (
-              <option key={s._id} value={s._id}>
-                {s._fallbackLabel || optionLabel(s, `${s.sapId} — ${s.name}`)}
-              </option>
-            ))}
-          </select>
-        </label>
+        <EditorSelectField
+          label="Student"
+          value={data.studentId}
+          onChange={(v) => upd("studentId", v)}
+          placeholder="Select Student"
+          options={studentOptions}
+          formatLabel={(s) => `${s.sapId} — ${s.name}`}
+        />
         {!isAcademic && (
-          <label>
-            Subject
-            <select
-              value={data.subjectId || ""}
-              onChange={(e) => upd("subjectId", e.target.value)}
-              required
-            >
-              <option value="" disabled>
-                Select Subject
-              </option>
-              {subjectOptions.map((s) => (
-                <option key={s._id} value={s._id}>
-                  {s._fallbackLabel || optionLabel(s, s.subjectCode)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <EditorSelectField
+            label="Subject"
+            value={data.subjectId}
+            onChange={(v) => upd("subjectId", v)}
+            placeholder="Select Subject"
+            options={subjectOptions}
+            formatLabel={(s) => s.subjectCode}
+          />
         )}
-        <label>
-          Programme
-          <select
-            value={data.programmeId || ""}
-            onChange={(e) => upd("programmeId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Programme
-            </option>
-            {progOptions.map((p) => (
-              <option key={p._id} value={p._id}>
-                {p._fallbackLabel || optionLabel(p, p.programmeCode)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Academic Year
-          <input
-            value={data.academicYear || ""}
-            placeholder="YYYY-YY"
-            onChange={(e) => upd("academicYear", e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Semester
-          <input
-            type="number"
-            min={1}
-            max={16}
-            value={data.semester ?? 3}
-            onChange={(e) => upd("semester", Number(e.target.value))}
-            required
-          />
-        </label>
+        <EditorSelectField
+          label="Programme"
+          value={data.programmeId}
+          onChange={(v) => upd("programmeId", v)}
+          placeholder="Select Programme"
+          options={progOptions}
+          formatLabel={(p) => p.programmeCode}
+        />
+        <AcademicTermFields data={data} upd={upd} />
         <label>
           Division
           <input
@@ -3983,7 +3809,6 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
   }
 
   if (tab === "attendance") {
-    const isTheory = (data.type || "Theory") === "Theory";
     const records = data.records || [];
     const addedIds = new Set(records.map((r) => r.studentId?._id || r.studentId));
     const availableStudents = lookups.studentList.filter((s) => !addedIds.has(s._id));
@@ -4016,112 +3841,32 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
 
     return (
       <div className="form-grid">
-        <label>
-          Teacher
-          <select
-            value={data.teacherId || ""}
-            onChange={(e) => upd("teacherId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Teacher
-            </option>
-            {teacherOptions.map((f) => (
-              <option key={f._id} value={f._id}>
-                {f._fallbackLabel || optionLabel(f, `${f.name} (${f.sapId})`)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Subject
-          <select
-            value={data.subjectId || ""}
-            onChange={(e) => upd("subjectId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Subject
-            </option>
-            {subjectOptions.map((s) => (
-              <option key={s._id} value={s._id}>
-                {s._fallbackLabel || optionLabel(s, s.subjectCode)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Programme
-          <select
-            value={data.programmeId || ""}
-            onChange={(e) => upd("programmeId", e.target.value)}
-            required
-          >
-            <option value="" disabled>
-              Select Programme
-            </option>
-            {progOptions.map((p) => (
-              <option key={p._id} value={p._id}>
-                {p._fallbackLabel || optionLabel(p, p.programmeCode)}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Academic Year
-          <input
-            value={data.academicYear || ""}
-            placeholder="YYYY-YY"
-            onChange={(e) => upd("academicYear", e.target.value)}
-            required
-          />
-        </label>
-        <label>
-          Semester
-          <input
-            type="number"
-            min={1}
-            max={16}
-            value={data.semester ?? 3}
-            onChange={(e) => upd("semester", Number(e.target.value))}
-            required
-          />
-        </label>
-        <label>
-          Division
-          <input
-            value={data.division || ""}
-            onChange={(e) => upd("division", e.target.value.toUpperCase())}
-            required
-          />
-        </label>
-        <label>
-          Type
-          <select
-            value={data.type || "Theory"}
-            onChange={(e) => {
-              const nextType = e.target.value;
-              setData({
-                ...data,
-                type: nextType,
-                batch: nextType === "Theory" ? "" : data.batch || "",
-              });
-            }}
-          >
-            <option value="Theory">Theory</option>
-            <option value="Lab">Lab</option>
-          </select>
-        </label>
-        <label>
-          Batch
-          <input
-            value={isTheory ? "" : data.batch || ""}
-            onChange={(e) => upd("batch", e.target.value.toUpperCase())}
-            disabled={isTheory}
-            required={!isTheory}
-            placeholder={isTheory ? "All batches (stored as null)" : "e.g. A1"}
-          />
-        </label>
+        <EditorSelectField
+          label="Teacher"
+          value={data.teacherId}
+          onChange={(v) => upd("teacherId", v)}
+          placeholder="Select Teacher"
+          options={teacherOptions}
+          formatLabel={(f) => `${f.name} (${f.sapId})`}
+        />
+        <EditorSelectField
+          label="Subject"
+          value={data.subjectId}
+          onChange={(v) => upd("subjectId", v)}
+          placeholder="Select Subject"
+          options={subjectOptions}
+          formatLabel={(s) => s.subjectCode}
+        />
+        <EditorSelectField
+          label="Programme"
+          value={data.programmeId}
+          onChange={(v) => upd("programmeId", v)}
+          placeholder="Select Programme"
+          options={progOptions}
+          formatLabel={(p) => p.programmeCode}
+        />
+        <AcademicTermFields data={data} upd={upd} />
+        <DivisionTypeBatchFields data={data} setData={setData} upd={upd} />
         <label>
           Start Time
           <input
@@ -4255,94 +4000,39 @@ function EditorFields({ tab, data, mode, setData, lookups, isSuperAdmin = false 
   const isAbsent = data.status === "ABSENT";
   return (
     <div className="form-grid">
-      <label>
-        Student
-        <select
-          value={data.studentId || ""}
-          onChange={(e) => upd("studentId", e.target.value)}
-          required
-        >
-          <option value="" disabled>
-            Select Student
-          </option>
-          {studentOptions.map((s) => (
-            <option key={s._id} value={s._id}>
-              {s._fallbackLabel || optionLabel(s, `${s.sapId} — ${s.name}`)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Subject
-        <select
-          value={data.subjectId || ""}
-          onChange={(e) => upd("subjectId", e.target.value)}
-          required
-        >
-          <option value="" disabled>
-            Select Subject
-          </option>
-          {subjectOptions.map((s) => (
-            <option key={s._id} value={s._id}>
-              {s._fallbackLabel || optionLabel(s, s.subjectCode)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Programme
-        <select
-          value={data.programmeId || ""}
-          onChange={(e) => upd("programmeId", e.target.value)}
-          required
-        >
-          <option value="" disabled>
-            Select Programme
-          </option>
-          {progOptions.map((p) => (
-            <option key={p._id} value={p._id}>
-              {p._fallbackLabel || optionLabel(p, p.programmeCode)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Teacher
-        <select
-          value={data.teacherId || ""}
-          onChange={(e) => upd("teacherId", e.target.value)}
-          required
-        >
-          <option value="" disabled>
-            Select Teacher
-          </option>
-          {teacherOptions.map((f) => (
-            <option key={f._id} value={f._id}>
-              {f._fallbackLabel || optionLabel(f, `${f.name} (${f.sapId})`)}
-            </option>
-          ))}
-        </select>
-      </label>
-      <label>
-        Academic Year
-        <input
-          value={data.academicYear || ""}
-          placeholder="YYYY-YY"
-          onChange={(e) => upd("academicYear", e.target.value)}
-          required
-        />
-      </label>
-      <label>
-        Semester
-        <input
-          type="number"
-          min={1}
-          max={16}
-          value={data.semester ?? 3}
-          onChange={(e) => upd("semester", Number(e.target.value))}
-          required
-        />
-      </label>
+      <EditorSelectField
+        label="Student"
+        value={data.studentId}
+        onChange={(v) => upd("studentId", v)}
+        placeholder="Select Student"
+        options={studentOptions}
+        formatLabel={(s) => `${s.sapId} — ${s.name}`}
+      />
+      <EditorSelectField
+        label="Subject"
+        value={data.subjectId}
+        onChange={(v) => upd("subjectId", v)}
+        placeholder="Select Subject"
+        options={subjectOptions}
+        formatLabel={(s) => s.subjectCode}
+      />
+      <EditorSelectField
+        label="Programme"
+        value={data.programmeId}
+        onChange={(v) => upd("programmeId", v)}
+        placeholder="Select Programme"
+        options={progOptions}
+        formatLabel={(p) => p.programmeCode}
+      />
+      <EditorSelectField
+        label="Teacher"
+        value={data.teacherId}
+        onChange={(v) => upd("teacherId", v)}
+        placeholder="Select Teacher"
+        options={teacherOptions}
+        formatLabel={(f) => `${f.name} (${f.sapId})`}
+      />
+      <AcademicTermFields data={data} upd={upd} />
       <label>
         Exam Type
         <select

@@ -2,6 +2,26 @@ const { Institution, College, Programme } = require("../models");
 const { hasPortalAccess } = require("./rbac");
 const { logger } = require("../utils/logger");
 
+async function findCollegesAndProgrammes(institutionMatch) {
+  const cols = await College.find({
+    institutionId: institutionMatch,
+    isDeleted: { $ne: true },
+  })
+    .select("_id")
+    .lean();
+  const collegeIds = cols.map((c) => c._id);
+  const progs = await Programme.find({
+    collegeId: { $in: collegeIds },
+    isDeleted: { $ne: true },
+  })
+    .select("_id")
+    .lean();
+  return {
+    collegeIds: collegeIds.map(String),
+    programmeIds: progs.map((p) => String(p._id)),
+  };
+}
+
 async function buildOrgScope(organizationId) {
   const orgId = String(organizationId);
   const insts = await Institution.find({
@@ -11,50 +31,24 @@ async function buildOrgScope(organizationId) {
     .select("_id")
     .lean();
   const institutionIds = insts.map((i) => i._id);
-  const cols = await College.find({
-    institutionId: { $in: institutionIds },
-    isDeleted: { $ne: true },
-  })
-    .select("_id")
-    .lean();
-  const collegeIds = cols.map((c) => c._id);
-  const progs = await Programme.find({
-    collegeId: { $in: collegeIds },
-    isDeleted: { $ne: true },
-  })
-    .select("_id")
-    .lean();
-  const programmeIds = progs.map((p) => p._id);
+  const { collegeIds, programmeIds } = await findCollegesAndProgrammes({ $in: institutionIds });
 
   return {
     type: "org_admin",
     isSuper: false,
     organizationId: orgId,
     institutionIds: institutionIds.map(String),
-    collegeIds: collegeIds.map(String),
-    programmeIds: programmeIds.map(String),
+    collegeIds,
+    programmeIds,
   };
 }
 
 async function buildInstituteScope(institutionId) {
   const instId = String(institutionId);
-  const inst = await Institution.findById(instId)
-    .select("_id organizationId")
-    .lean();
-  const cols = await College.find({
-    institutionId: instId,
-    isDeleted: { $ne: true },
-  })
-    .select("_id")
-    .lean();
-  const collegeIds = cols.map((c) => c._id);
-  const progs = await Programme.find({
-    collegeId: { $in: collegeIds },
-    isDeleted: { $ne: true },
-  })
-    .select("_id")
-    .lean();
-  const programmeIds = progs.map((p) => p._id);
+  const [inst, { collegeIds, programmeIds }] = await Promise.all([
+    Institution.findById(instId).select("_id organizationId").lean(),
+    findCollegesAndProgrammes(instId),
+  ]);
 
   return {
     type: "institute_admin",
@@ -62,8 +56,8 @@ async function buildInstituteScope(institutionId) {
     organizationId: inst?.organizationId ? String(inst.organizationId) : null,
     institutionId: instId,
     institutionIds: [instId],
-    collegeIds: collegeIds.map(String),
-    programmeIds: programmeIds.map(String),
+    collegeIds,
+    programmeIds,
   };
 }
 

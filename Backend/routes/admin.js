@@ -431,6 +431,111 @@ async function assertActiveRef(Model, id, label, extraFilter = {}) {
   return doc;
 }
 
+async function assertRefs(payload, doc, refSpecs) {
+  for (const [field, Model, label, extraFilter = {}, opts = {}] of refSpecs) {
+    if (!doc) {
+      if (payload[field]) {
+        await assertActiveRef(Model, payload[field], label, extraFilter);
+      }
+      continue;
+    }
+    if (
+      Object.prototype.hasOwnProperty.call(payload, field) &&
+      !sameId(payload[field], doc[field]) &&
+      (!opts.optional || payload[field])
+    ) {
+      await assertActiveRef(Model, payload[field], label, extraFilter);
+    }
+  }
+}
+
+const USER_OPTIONAL_REF_FIELDS = [
+  "programmeId",
+  "collegeId",
+  "organizationId",
+  "institutionId",
+  "adminType",
+  "designation",
+  "phone",
+  "address",
+];
+
+function normalizeUserRefFields(payload) {
+  for (const refKey of USER_OPTIONAL_REF_FIELDS) {
+    if (Object.prototype.hasOwnProperty.call(payload, refKey)) {
+      payload[refKey] = normalizeOptionalRef(payload[refKey]);
+    }
+  }
+}
+
+function assertNonSuperAdminUserTarget(scope, existingUser) {
+  if (scope.isSuper) return;
+  if (scope.type === "scoped_user") {
+    throw httpError(403, "Admin write scope is not configured for your account");
+  }
+  if (existingUser.role === "admin") {
+    throw httpError(403, "Only Super Admin can modify admin users");
+  }
+  if (!isUserInScope(scope, existingUser)) {
+    throw httpError(403, "User is outside your scope");
+  }
+}
+
+function mapProgrammeDto(p) {
+  return {
+    id: p._id.toString(),
+    code: p.programmeCode,
+    name: p.name,
+    level: p.level || "Undergraduate",
+    deliveryMode: p.deliveryMode || "On Campus",
+    credits: p.credits ?? 120,
+    hodId: p.hodId ? p.hodId.toString() : "",
+    collegeId: p.collegeId ? p.collegeId.toString() : "",
+    createdAt: p.createdAt,
+    updatedAt: p.updatedAt,
+  };
+}
+
+function mapOfferingDto(o) {
+  return {
+    id: o._id.toString(),
+    programmeId: o.programmeId ? o.programmeId.toString() : "",
+    subjectId: o.subjectId._id.toString(),
+    subjectCode: o.subjectId.subjectCode,
+    subjectName: o.subjectId.name,
+    syllabusYear: o.subjectId.syllabusYear,
+    semester: o.semester,
+    academicYear: o.academicYear,
+    semesterStartDate: o.semesterStartDate,
+    semesterEndDate: o.semesterEndDate,
+    isActive: o.isActive,
+    createdAt: o.createdAt,
+    updatedAt: o.updatedAt,
+  };
+}
+
+function mapAllocationDto(a) {
+  return {
+    id: a._id.toString(),
+    programmeId: a.programmeId ? a.programmeId.toString() : "",
+    subjectId: a.subjectId ? a.subjectId.toString() : "",
+    academicYear: a.academicYear,
+    semester: a.semester,
+    teacherId: a.teacherId._id.toString(),
+    teacherName: a.teacherId.name,
+    teacherSapId: a.teacherId.sapId,
+    teacherEmail: a.teacherId.email,
+    teacherDesignation: a.teacherId.designation || "",
+    teacherPhone: a.teacherId.phone || "",
+    teacherProgrammeId: a.teacherId.programmeId ? a.teacherId.programmeId.toString() : "",
+    teacherCreatedAt: a.teacherId.createdAt,
+    teacherUpdatedAt: a.teacherId.updatedAt,
+    division: a.division,
+    batch: a.batch,
+    type: a.type,
+  };
+}
+
 function sameId(a, b) {
   if (!a && !b) return true;
   if (!a || !b) return false;
@@ -455,6 +560,140 @@ async function restoreById(Model, id, extraSet = {}, projection = null) {
   );
   if (projection) q = q.select(projection);
   return q;
+}
+
+function escapeRegex(str) {
+  return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+const SEARCH_CONFIG_BY_PATH = {
+  "/organizations": { fields: ["organizationCode", "name"] },
+  "/institutions": {
+    fields: ["institutionCode", "name"],
+    refs: [["organizationId", Organization, ["organizationCode", "name"]]],
+  },
+  "/colleges": {
+    fields: ["collegeCode", "name"],
+    refs: [["institutionId", Institution, ["institutionCode", "name"]]],
+  },
+  "/users": {
+    fields: ["sapId", "name", "email", "role", "designation", "phone", "adminType"],
+    refs: [
+      ["programmeId", Programme, ["programmeCode", "name"]],
+      ["collegeId", College, ["collegeCode", "name"]],
+    ],
+  },
+  "/programmes": {
+    fields: ["programmeCode", "name", "level", "deliveryMode"],
+    refs: [
+      ["collegeId", College, ["collegeCode", "name"]],
+      ["hodId", User, ["name", "sapId"]],
+    ],
+  },
+  "/subjects": { fields: ["subjectCode", "syllabusYear", "name"], numericFields: ["credits"] },
+  "/offerings": {
+    fields: ["academicYear"],
+    numericFields: ["semester"],
+    refs: [
+      ["subjectId", Subject, ["subjectCode", "name", "syllabusYear"]],
+      ["programmeId", Programme, ["programmeCode", "name"]],
+    ],
+  },
+  "/allocations": {
+    fields: ["academicYear", "division", "batch", "type"],
+    numericFields: ["semester"],
+    refs: [
+      ["teacherId", User, ["name", "sapId"]],
+      ["subjectId", Subject, ["subjectCode", "name"]],
+      ["programmeId", Programme, ["programmeCode", "name"]],
+    ],
+  },
+  "/academic-records": {
+    fields: ["academicYear", "division", "batch", "status"],
+    numericFields: ["semester"],
+    refs: [
+      ["studentId", User, ["name", "sapId", "email"]],
+      ["programmeId", Programme, ["programmeCode", "name"]],
+    ],
+  },
+  "/enrollments": {
+    fields: ["academicYear", "division", "batch", "enrollmentType"],
+    numericFields: ["semester"],
+    refs: [
+      ["studentId", User, ["name", "sapId"]],
+      ["subjectId", Subject, ["subjectCode", "name"]],
+      ["programmeId", Programme, ["programmeCode", "name"]],
+    ],
+  },
+  "/attendance": {
+    fields: ["academicYear", "division", "batch", "type"],
+    numericFields: ["semester"],
+    refs: [
+      ["teacherId", User, ["name", "sapId"]],
+      ["subjectId", Subject, ["subjectCode", "name"]],
+      ["programmeId", Programme, ["programmeCode", "name"]],
+    ],
+  },
+  "/ica": {
+    fields: ["academicYear", "examType", "status"],
+    numericFields: ["semester"],
+    refs: [
+      ["studentId", User, ["name", "sapId"]],
+      ["teacherId", User, ["name", "sapId"]],
+      ["subjectId", Subject, ["subjectCode", "name"]],
+      ["programmeId", Programme, ["programmeCode", "name"]],
+    ],
+  },
+};
+
+async function buildSearchFilter(rawQuery, pathKey) {
+  const trimmed = typeof rawQuery === "string" ? rawQuery.trim().slice(0, 100) : "";
+  if (!trimmed) return null;
+  const config = SEARCH_CONFIG_BY_PATH[pathKey];
+  if (!config) return null;
+
+  const { fields = [], numericFields = [], refs = [] } = config;
+  const tokens = trimmed.split(/\s+/).filter(Boolean).slice(0, 4);
+  if (tokens.length === 0) return null;
+
+  const refCache = new Map();
+  const findRefIds = async (RefModel, refFields, token, rx) => {
+    const key = `${RefModel.modelName}:${refFields.join(",")}:${token.toLowerCase()}`;
+    if (refCache.has(key)) return refCache.get(key);
+    const ids = await RefModel.find({
+      $or: refFields.map((f) => ({ [f]: rx })),
+    }).distinct("_id");
+    refCache.set(key, ids);
+    return ids;
+  };
+
+  const tokenClauses = await Promise.all(
+    tokens.map(async (token) => {
+      const rx = new RegExp(escapeRegex(token), "i");
+      const orBranches = fields.map((f) => ({ [f]: rx }));
+      if (/^\d+$/.test(token)) {
+        const num = Number(token);
+        for (const nf of numericFields) {
+          orBranches.push({ [nf]: num });
+        }
+      }
+      if (refs.length > 0) {
+        const refResults = await Promise.all(
+          refs.map(async ([refField, RefModel, refFields]) => {
+            const ids = await findRefIds(RefModel, refFields, token, rx);
+            return ids.length > 0 ? { [refField]: { $in: ids } } : null;
+          })
+        );
+        for (const branch of refResults) {
+          if (branch) orBranches.push(branch);
+        }
+      }
+      if (orBranches.length === 0) return { _id: null };
+      return orBranches.length === 1 ? orBranches[0] : { $or: orBranches };
+    })
+  );
+
+  return tokenClauses.length === 1 ? tokenClauses[0] : { $and: tokenClauses };
 }
 
 function registerStandardCrud({
@@ -488,16 +727,16 @@ function registerStandardCrud({
         ...deletedFilter(req.query.includeDeleted),
         ...getScopeFilter(req.adminScope, path),
       };
-      console.log(filter);
+      const searchFilter = await buildSearchFilter(req.query.q, path);
+      const baseFilter = searchFilter ? { $and: [filter, searchFilter] } : filter;
       const cursorFilter = cursor
         ? buildCursorFilter(effectiveSort, decodeCursor(cursor, effectiveSort, Model))
         : null;
-      const queryFilter = cursorFilter ? { $and: [filter, cursorFilter] } : filter;
-      console.log(queryFilter);
+      const queryFilter = cursorFilter ? { $and: [baseFilter, cursorFilter] } : baseFilter;
       let q = Model.find(queryFilter).sort(effectiveSort).limit(pageLimit + 1);
       for (const pop of populate) q = q.populate(pop);
       const [total, rawDocs] = await Promise.all([
-        Model.countDocuments(filter),
+        Model.countDocuments(baseFilter),
         q.lean(),
       ]);
       const hasMore = rawDocs.length > pageLimit;
@@ -559,37 +798,26 @@ function registerStandardCrud({
     }
   });
 
-  router.delete(`${path}/:id`, writeGuard, async (req, res) => {
-    try {
-      if (!isValidObjectId(req.params.id)) {
-        return res.status(400).json({ message: `Invalid ${label} id` });
+  function registerSoftAction(method, suffix, toggleFn, extraSet, auditAction, pastVerb) {
+    router[method](`${path}${suffix}`, writeGuard, async (req, res) => {
+      try {
+        if (!isValidObjectId(req.params.id)) {
+          return res.status(400).json({ message: `Invalid ${label} id` });
+        }
+        const existing = await Model.findById(req.params.id).lean();
+        if (!existing) return res.status(404).json({ message: `${label} not found` });
+        assertWriteScope(req.adminScope, path, existing);
+        const doc = await toggleFn(Model, req.params.id, extraSet);
+        logger.audit(`admin.${label.toLowerCase()}.${auditAction}`, req, { targetId: req.params.id });
+        return res.json({ item: doc, message: `${label} ${pastVerb}` });
+      } catch (err) {
+        return handleError(res, err, `Failed to ${pastVerb === "restored" ? "restore" : "soft-delete"} ${label}`);
       }
-      const existing = await Model.findById(req.params.id).lean();
-      if (!existing) return res.status(404).json({ message: `${label} not found` });
-      assertWriteScope(req.adminScope, path, existing);
-      const doc = await softDeleteById(Model, req.params.id, softDeleteExtra);
-      logger.audit(`admin.${label.toLowerCase()}.soft_delete`, req, { targetId: req.params.id });
-      return res.json({ item: doc, message: `${label} soft-deleted` });
-    } catch (err) {
-      return handleError(res, err, `Failed to soft-delete ${label}`);
-    }
-  });
+    });
+  }
 
-  router.post(`${path}/:id/restore`, writeGuard, async (req, res) => {
-    try {
-      if (!isValidObjectId(req.params.id)) {
-        return res.status(400).json({ message: `Invalid ${label} id` });
-      }
-      const existing = await Model.findById(req.params.id).lean();
-      if (!existing) return res.status(404).json({ message: `${label} not found` });
-      assertWriteScope(req.adminScope, path, existing);
-      const doc = await restoreById(Model, req.params.id, restoreExtra);
-      logger.audit(`admin.${label.toLowerCase()}.restore`, req, { targetId: req.params.id });
-      return res.json({ item: doc, message: `${label} restored` });
-    } catch (err) {
-      return handleError(res, err, `Failed to restore ${label}`);
-    }
-  });
+  registerSoftAction("delete", "/:id", softDeleteById, softDeleteExtra, "soft_delete", "soft-deleted");
+  registerSoftAction("post", "/:id/restore", restoreById, restoreExtra, "restore", "restored");
 }
 
 // GET /api/admin/overview
@@ -665,13 +893,15 @@ router.get("/users", requireAnyPermission(["users:read", "users:manage"], "admin
       filter.role = req.query.role;
     }
 
+    const searchFilter = await buildSearchFilter(req.query.q, "/users");
+    const baseFilter = searchFilter ? { $and: [filter, searchFilter] } : filter;
     const cursorFilter = cursor
       ? buildCursorFilter(effectiveSort, decodeCursor(cursor, effectiveSort, User))
       : null;
-    const queryFilter = cursorFilter ? { $and: [filter, cursorFilter] } : filter;
+    const queryFilter = cursorFilter ? { $and: [baseFilter, cursorFilter] } : baseFilter;
 
     const [total, rawDocs] = await Promise.all([
-      User.countDocuments(filter),
+      User.countDocuments(baseFilter),
       User.find(queryFilter)
         .select(USER_SAFE_PROJECTION)
         .populate("programmeId", "programmeCode name isDeleted collegeId")
@@ -708,20 +938,7 @@ router.post("/users", requirePermission("users:manage", "admin"), async (req, re
     }
 
     const payload = pickFields(body, USER_ALLOWED_FIELDS);
-    for (const refKey of [
-      "programmeId",
-      "collegeId",
-      "organizationId",
-      "institutionId",
-      "adminType",
-      "designation",
-      "phone",
-      "address",
-    ]) {
-      if (Object.prototype.hasOwnProperty.call(payload, refKey)) {
-        payload[refKey] = normalizeOptionalRef(payload[refKey]);
-      }
-    }
+    normalizeUserRefFields(payload);
 
     if (!req.adminScope.isSuper) {
       if (req.adminScope.type === "scoped_user") {
@@ -793,31 +1010,13 @@ router.patch("/users/:id", requirePermission("users:manage", "admin"), async (re
     }
 
     const payload = pickFields(body, USER_ALLOWED_FIELDS);
-    for (const refKey of [
-      "programmeId",
-      "collegeId",
-      "organizationId",
-      "institutionId",
-      "adminType",
-      "designation",
-      "phone",
-      "address",
-    ]) {
-      if (Object.prototype.hasOwnProperty.call(payload, refKey)) {
-        payload[refKey] = normalizeOptionalRef(payload[refKey]);
-      }
-    }
+    normalizeUserRefFields(payload);
 
     if (!req.adminScope.isSuper) {
-      if (req.adminScope.type === "scoped_user") {
-        return res.status(403).json({ message: "Admin write scope is not configured for your account" });
-      }
-      if (doc.role === "admin" || payload.role === "admin") {
+      if (payload.role === "admin") {
         return res.status(403).json({ message: "Only Super Admin can modify admin users" });
       }
-      if (!isUserInScope(req.adminScope, doc)) {
-        return res.status(403).json({ message: "User is outside your scope" });
-      }
+      assertNonSuperAdminUserTarget(req.adminScope, doc);
       delete payload.adminType;
       delete payload.organizationId;
       delete payload.institutionId;
@@ -890,17 +1089,7 @@ router.delete("/users/:id", requirePermission("users:manage", "admin"), async (r
     }
     const existing = await User.findById(req.params.id).lean();
     if (!existing) return res.status(404).json({ message: "User not found" });
-    if (!req.adminScope.isSuper) {
-      if (req.adminScope.type === "scoped_user") {
-        return res.status(403).json({ message: "Admin write scope is not configured for your account" });
-      }
-      if (existing.role === "admin") {
-        return res.status(403).json({ message: "Only Super Admin can modify admin users" });
-      }
-      if (!isUserInScope(req.adminScope, existing)) {
-        return res.status(403).json({ message: "User is outside your scope" });
-      }
-    }
+    assertNonSuperAdminUserTarget(req.adminScope, existing);
     const doc = await softDeleteById(User, req.params.id, { isActive: false }, USER_SAFE_PROJECTION);
     if (!doc) return res.status(404).json({ message: "User not found" });
     logger.audit("admin.user.soft_delete", req, { targetUserId: req.params.id, targetSapId: doc.sapId });
@@ -917,17 +1106,7 @@ router.post("/users/:id/restore", requirePermission("users:manage", "admin"), as
     }
     const existing = await User.findById(req.params.id).lean();
     if (!existing) return res.status(404).json({ message: "User not found" });
-    if (!req.adminScope.isSuper) {
-      if (req.adminScope.type === "scoped_user") {
-        return res.status(403).json({ message: "Admin write scope is not configured for your account" });
-      }
-      if (existing.role === "admin") {
-        return res.status(403).json({ message: "Only Super Admin can modify admin users" });
-      }
-      if (!isUserInScope(req.adminScope, existing)) {
-        return res.status(403).json({ message: "User is outside your scope" });
-      }
-    }
+    assertNonSuperAdminUserTarget(req.adminScope, existing);
     const doc = await restoreById(User, req.params.id, { isActive: true }, USER_SAFE_PROJECTION);
     if (!doc) return res.status(404).json({ message: "User not found" });
     logger.audit("admin.user.restore", req, { targetUserId: req.params.id, targetSapId: doc.sapId });
@@ -954,18 +1133,11 @@ registerStandardCrud({
   populate: [{ path: "organizationId", select: "organizationCode name isDeleted" }],
   sort: { institutionCode: 1 },
   beforeCreate: async (payload) => {
-    if (payload.organizationId) {
-      await assertActiveRef(Organization, payload.organizationId, "Organization");
-    }
+    await assertRefs(payload, null, [["organizationId", Organization, "Organization"]]);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "organizationId") &&
-      !sameId(payload.organizationId, doc.organizationId)
-    ) {
-      await assertActiveRef(Organization, payload.organizationId, "Organization");
-    }
+    await assertRefs(payload, doc, [["organizationId", Organization, "Organization"]]);
     return payload;
   },
 });
@@ -984,21 +1156,19 @@ registerStandardCrud({
   ],
   sort: { collegeCode: 1 },
   beforeCreate: async (payload) => {
-    if (payload.institutionId) {
-      await assertActiveRef(Institution, payload.institutionId, "Institution");
-    }
+    await assertRefs(payload, null, [["institutionId", Institution, "Institution"]]);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "institutionId") &&
-      !sameId(payload.institutionId, doc.institutionId)
-    ) {
-      await assertActiveRef(Institution, payload.institutionId, "Institution");
-    }
+    await assertRefs(payload, doc, [["institutionId", Institution, "Institution"]]);
     return payload;
   },
 });
+
+const PROGRAMME_REFS = [
+  ["collegeId", College, "College", {}, { optional: true }],
+  ["hodId", User, "HOD faculty user", { role: "faculty", isActive: true }, { optional: true }],
+];
 
 registerStandardCrud({
   path: "/programmes",
@@ -1025,37 +1195,13 @@ registerStandardCrud({
   beforeCreate: async (payload) => {
     if (payload.collegeId === "") payload.collegeId = null;
     if (payload.hodId === "") payload.hodId = null;
-    if (payload.collegeId) {
-      await assertActiveRef(College, payload.collegeId, "College");
-    }
-    if (payload.hodId) {
-      await assertActiveRef(User, payload.hodId, "HOD faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
+    await assertRefs(payload, null, PROGRAMME_REFS);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
     if (payload.collegeId === "") payload.collegeId = null;
     if (payload.hodId === "") payload.hodId = null;
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "collegeId") &&
-      payload.collegeId &&
-      !sameId(payload.collegeId, doc.collegeId)
-    ) {
-      await assertActiveRef(College, payload.collegeId, "College");
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "hodId") &&
-      payload.hodId &&
-      !sameId(payload.hodId, doc.hodId)
-    ) {
-      await assertActiveRef(User, payload.hodId, "HOD faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
+    await assertRefs(payload, doc, PROGRAMME_REFS);
     return payload;
   },
 });
@@ -1549,6 +1695,11 @@ const PROG_HIERARCHY_POPULATE = {
   },
 };
 
+const OFFERING_REFS = [
+  ["subjectId", Subject, "Subject"],
+  ["programmeId", Programme, "Programme"],
+];
+
 registerStandardCrud({
   path: "/offerings",
   Model: SubjectOffering,
@@ -1560,26 +1711,20 @@ registerStandardCrud({
   ],
   sort: { academicYear: -1, semester: 1 },
   beforeCreate: async (payload) => {
-    if (payload.subjectId) await assertActiveRef(Subject, payload.subjectId, "Subject");
-    if (payload.programmeId) await assertActiveRef(Programme, payload.programmeId, "Programme");
+    await assertRefs(payload, null, OFFERING_REFS);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "subjectId") &&
-      !sameId(payload.subjectId, doc.subjectId)
-    ) {
-      await assertActiveRef(Subject, payload.subjectId, "Subject");
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "programmeId") &&
-      !sameId(payload.programmeId, doc.programmeId)
-    ) {
-      await assertActiveRef(Programme, payload.programmeId, "Programme");
-    }
+    await assertRefs(payload, doc, OFFERING_REFS);
     return payload;
   },
 });
+
+const ALLOCATION_REFS = [
+  ["teacherId", User, "Faculty user", { role: "faculty", isActive: true }],
+  ["subjectId", Subject, "Subject"],
+  ["programmeId", Programme, "Programme"],
+];
 
 // ALLOCATIONS + REASSIGN
 registerStandardCrud({
@@ -1597,14 +1742,7 @@ registerStandardCrud({
     if (payload.batch !== undefined) {
       payload.batch = normalizeBatchValue(payload.batch, payload.type);
     }
-    if (payload.teacherId) {
-      await assertActiveRef(User, payload.teacherId, "Faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
-    if (payload.subjectId) await assertActiveRef(Subject, payload.subjectId, "Subject");
-    if (payload.programmeId) await assertActiveRef(Programme, payload.programmeId, "Programme");
+    await assertRefs(payload, null, ALLOCATION_REFS);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
@@ -1612,27 +1750,7 @@ registerStandardCrud({
     if (payload.batch !== undefined) {
       payload.batch = normalizeBatchValue(payload.batch, nextType);
     }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "teacherId") &&
-      !sameId(payload.teacherId, doc.teacherId)
-    ) {
-      await assertActiveRef(User, payload.teacherId, "Faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "subjectId") &&
-      !sameId(payload.subjectId, doc.subjectId)
-    ) {
-      await assertActiveRef(Subject, payload.subjectId, "Subject");
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "programmeId") &&
-      !sameId(payload.programmeId, doc.programmeId)
-    ) {
-      await assertActiveRef(Programme, payload.programmeId, "Programme");
-    }
+    await assertRefs(payload, doc, ALLOCATION_REFS);
     return payload;
   },
 });
@@ -1722,6 +1840,11 @@ router.post("/allocations/:id/reassign", requirePermission("hierarchy:manage", "
   }
 });
 
+const ACADEMIC_RECORD_REFS = [
+  ["studentId", User, "Student user", { role: "student" }],
+  ["programmeId", Programme, "Programme"],
+];
+
 // ACADEMIC RECORDS + AUTO-SYNCED STUDENT MOVE
 registerStandardCrud({
   path: "/academic-records",
@@ -1734,25 +1857,11 @@ registerStandardCrud({
   ],
   sort: { academicYear: -1, semester: 1, division: 1, batch: 1 },
   beforeCreate: async (payload) => {
-    if (payload.studentId) {
-      await assertActiveRef(User, payload.studentId, "Student user", { role: "student" });
-    }
-    if (payload.programmeId) await assertActiveRef(Programme, payload.programmeId, "Programme");
+    await assertRefs(payload, null, ACADEMIC_RECORD_REFS);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "studentId") &&
-      !sameId(payload.studentId, doc.studentId)
-    ) {
-      await assertActiveRef(User, payload.studentId, "Student user", { role: "student" });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "programmeId") &&
-      !sameId(payload.programmeId, doc.programmeId)
-    ) {
-      await assertActiveRef(Programme, payload.programmeId, "Programme");
-    }
+    await assertRefs(payload, doc, ACADEMIC_RECORD_REFS);
     return payload;
   },
 });
@@ -1904,6 +2013,12 @@ router.post("/academic-records/move-student", requirePermission("hierarchy:manag
   }
 });
 
+const ENROLLMENT_REFS = [
+  ["studentId", User, "Student user", { role: "student" }],
+  ["subjectId", Subject, "Subject"],
+  ["programmeId", Programme, "Programme"],
+];
+
 // ENROLLMENTS
 registerStandardCrud({
   path: "/enrollments",
@@ -1918,33 +2033,12 @@ registerStandardCrud({
   sort: { academicYear: -1, semester: 1, division: 1 },
   beforeCreate: async (payload) => {
     if (payload.batch === "") payload.batch = null;
-    if (payload.studentId) {
-      await assertActiveRef(User, payload.studentId, "Student user", { role: "student" });
-    }
-    if (payload.subjectId) await assertActiveRef(Subject, payload.subjectId, "Subject");
-    if (payload.programmeId) await assertActiveRef(Programme, payload.programmeId, "Programme");
+    await assertRefs(payload, null, ENROLLMENT_REFS);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
     if (payload.batch === "") payload.batch = null;
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "studentId") &&
-      !sameId(payload.studentId, doc.studentId)
-    ) {
-      await assertActiveRef(User, payload.studentId, "Student user", { role: "student" });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "subjectId") &&
-      !sameId(payload.subjectId, doc.subjectId)
-    ) {
-      await assertActiveRef(Subject, payload.subjectId, "Subject");
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "programmeId") &&
-      !sameId(payload.programmeId, doc.programmeId)
-    ) {
-      await assertActiveRef(Programme, payload.programmeId, "Programme");
-    }
+    await assertRefs(payload, doc, ENROLLMENT_REFS);
     return payload;
   },
 });
@@ -1972,14 +2066,7 @@ registerStandardCrud({
     if (payload.records !== undefined) {
       payload.records = normalizeAttendanceRecords(payload.records);
     }
-    if (payload.teacherId) {
-      await assertActiveRef(User, payload.teacherId, "Faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
-    if (payload.subjectId) await assertActiveRef(Subject, payload.subjectId, "Subject");
-    if (payload.programmeId) await assertActiveRef(Programme, payload.programmeId, "Programme");
+    await assertRefs(payload, null, ALLOCATION_REFS);
     return payload;
   },
   beforeUpdate: async (payload, doc) => {
@@ -1990,30 +2077,17 @@ registerStandardCrud({
     if (payload.records !== undefined) {
       payload.records = normalizeAttendanceRecords(payload.records);
     }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "teacherId") &&
-      !sameId(payload.teacherId, doc.teacherId)
-    ) {
-      await assertActiveRef(User, payload.teacherId, "Faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "subjectId") &&
-      !sameId(payload.subjectId, doc.subjectId)
-    ) {
-      await assertActiveRef(Subject, payload.subjectId, "Subject");
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "programmeId") &&
-      !sameId(payload.programmeId, doc.programmeId)
-    ) {
-      await assertActiveRef(Programme, payload.programmeId, "Programme");
-    }
+    await assertRefs(payload, doc, ALLOCATION_REFS);
     return payload;
   },
 });
+
+const ICA_REFS = [
+  ["studentId", User, "Student user", { role: "student" }],
+  ["teacherId", User, "Faculty user", { role: "faculty", isActive: true }],
+  ["subjectId", Subject, "Subject"],
+  ["programmeId", Programme, "Programme"],
+];
 
 // ICA
 registerStandardCrud({
@@ -2033,49 +2107,13 @@ registerStandardCrud({
   beforeCreate: async (payload, req) => {
     payload.lastModifiedBy = req.user.userId;
     if (payload.status === "ABSENT") payload.marksAwarded = null;
-    if (payload.studentId) {
-      await assertActiveRef(User, payload.studentId, "Student user", { role: "student" });
-    }
-    if (payload.teacherId) {
-      await assertActiveRef(User, payload.teacherId, "Faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
-    if (payload.subjectId) await assertActiveRef(Subject, payload.subjectId, "Subject");
-    if (payload.programmeId) await assertActiveRef(Programme, payload.programmeId, "Programme");
+    await assertRefs(payload, null, ICA_REFS);
     return payload;
   },
   beforeUpdate: async (payload, doc, req) => {
     payload.lastModifiedBy = req.user.userId;
     if (payload.status === "ABSENT") payload.marksAwarded = null;
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "studentId") &&
-      !sameId(payload.studentId, doc.studentId)
-    ) {
-      await assertActiveRef(User, payload.studentId, "Student user", { role: "student" });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "teacherId") &&
-      !sameId(payload.teacherId, doc.teacherId)
-    ) {
-      await assertActiveRef(User, payload.teacherId, "Faculty user", {
-        role: "faculty",
-        isActive: true,
-      });
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "subjectId") &&
-      !sameId(payload.subjectId, doc.subjectId)
-    ) {
-      await assertActiveRef(Subject, payload.subjectId, "Subject");
-    }
-    if (
-      Object.prototype.hasOwnProperty.call(payload, "programmeId") &&
-      !sameId(payload.programmeId, doc.programmeId)
-    ) {
-      await assertActiveRef(Programme, payload.programmeId, "Programme");
-    }
+    await assertRefs(payload, doc, ICA_REFS);
     return payload;
   },
 });
@@ -2169,39 +2207,14 @@ router.get("/graph", requireAnyPermission(["hierarchy:read", "hierarchy:manage"]
 
     const programmes = progDocs
       .filter((p) => p.collegeId && activeCollegeIds.has(p.collegeId.toString()))
-      .map((p) => ({
-        id: p._id.toString(),
-        code: p.programmeCode,
-        name: p.name,
-        level: p.level || "Undergraduate",
-        deliveryMode: p.deliveryMode || "On Campus",
-        credits: p.credits ?? 120,
-        hodId: p.hodId ? p.hodId.toString() : "",
-        collegeId: p.collegeId.toString(),
-        createdAt: p.createdAt,
-        updatedAt: p.updatedAt,
-      }));
+      .map(mapProgrammeDto);
 
     const activeProgIds = new Set(programmes.map((p) => p.id));
     const activeSubjectIds = new Set(subjectDocs.map((s) => s._id.toString()));
 
     const offerings = offeringDocs
       .filter((o) => o.subjectId && o.programmeId && activeProgIds.has(o.programmeId.toString()))
-      .map((o) => ({
-        id: o._id.toString(),
-        programmeId: o.programmeId.toString(),
-        subjectId: o.subjectId._id.toString(),
-        subjectCode: o.subjectId.subjectCode,
-        subjectName: o.subjectId.name,
-        syllabusYear: o.subjectId.syllabusYear,
-        semester: o.semester,
-        academicYear: o.academicYear,
-        semesterStartDate: o.semesterStartDate,
-        semesterEndDate: o.semesterEndDate,
-        isActive: o.isActive,
-        createdAt: o.createdAt,
-        updatedAt: o.updatedAt,
-      }));
+      .map(mapOfferingDto);
 
     const activeOfferingKeys = new Set(
       offerings.map((o) => `${o.programmeId}:${o.subjectId}:${o.academicYear}:${o.semester}`)
@@ -2218,23 +2231,8 @@ router.get("/graph", requireAnyPermission(["hierarchy:read", "hierarchy:manage"]
           )
       )
       .map((a) => ({
-        id: a._id.toString(),
-        programmeId: a.programmeId.toString(),
-        subjectId: a.subjectId.toString(),
-        academicYear: a.academicYear,
-        semester: a.semester,
-        teacherId: a.teacherId._id.toString(),
-        teacherName: a.teacherId.name,
-        teacherSapId: a.teacherId.sapId,
-        teacherEmail: a.teacherId.email,
-        teacherDesignation: a.teacherId.designation || "",
-        teacherPhone: a.teacherId.phone || "",
-        teacherProgrammeId: a.teacherId.programmeId ? a.teacherId.programmeId.toString() : "",
-        teacherCreatedAt: a.teacherId.createdAt,
-        teacherUpdatedAt: a.teacherId.updatedAt,
-        division: a.division,
+        ...mapAllocationDto(a),
         batch: a.batch || "ALL",
-        type: a.type,
       }));
 
     const subjectIdsByStudent = new Map();
@@ -2425,18 +2423,7 @@ router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hiera
         Programme.find(filter).sort({ programmeCode: 1 }).skip(skip).limit(limit).lean(),
       ]);
       return res.json({
-        items: docs.map((p) => ({
-          id: p._id.toString(),
-          code: p.programmeCode,
-          name: p.name,
-          level: p.level || "Undergraduate",
-          deliveryMode: p.deliveryMode || "On Campus",
-          credits: p.credits ?? 120,
-          hodId: p.hodId ? p.hodId.toString() : "",
-          collegeId: p.collegeId ? p.collegeId.toString() : "",
-          createdAt: p.createdAt,
-          updatedAt: p.updatedAt,
-        })),
+        items: docs.map(mapProgrammeDto),
         total,
         limit,
         skip,
@@ -2465,23 +2452,7 @@ router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hiera
           .lean(),
       ]);
       return res.json({
-        items: docs
-          .filter((o) => o.subjectId)
-          .map((o) => ({
-            id: o._id.toString(),
-            programmeId: o.programmeId ? o.programmeId.toString() : "",
-            subjectId: o.subjectId._id.toString(),
-            subjectCode: o.subjectId.subjectCode,
-            subjectName: o.subjectId.name,
-            syllabusYear: o.subjectId.syllabusYear,
-            semester: o.semester,
-            academicYear: o.academicYear,
-            semesterStartDate: o.semesterStartDate,
-            semesterEndDate: o.semesterEndDate,
-            isActive: o.isActive,
-            createdAt: o.createdAt,
-            updatedAt: o.updatedAt,
-          })),
+        items: docs.filter((o) => o.subjectId).map(mapOfferingDto),
         total,
         limit,
         skip,
@@ -2520,23 +2491,7 @@ router.get("/hierarchy/children", requireAnyPermission(["hierarchy:read", "hiera
         items: docs
           .filter((a) => a.teacherId)
           .map((a) => ({
-            id: a._id.toString(),
-            programmeId: a.programmeId ? a.programmeId.toString() : "",
-            subjectId: a.subjectId ? a.subjectId.toString() : "",
-            academicYear: a.academicYear,
-            semester: a.semester,
-            teacherId: a.teacherId._id.toString(),
-            teacherName: a.teacherId.name,
-            teacherSapId: a.teacherId.sapId,
-            teacherEmail: a.teacherId.email,
-            teacherDesignation: a.teacherId.designation || "",
-            teacherPhone: a.teacherId.phone || "",
-            teacherProgrammeId: a.teacherId.programmeId ? a.teacherId.programmeId.toString() : "",
-            teacherCreatedAt: a.teacherId.createdAt,
-            teacherUpdatedAt: a.teacherId.updatedAt,
-            division: a.division,
-            batch: a.batch,
-            type: a.type,
+            ...mapAllocationDto(a),
             createdAt: a.createdAt,
             updatedAt: a.updatedAt,
           })),

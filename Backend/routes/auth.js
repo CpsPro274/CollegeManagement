@@ -455,16 +455,24 @@ router.post("/reset-password", async (req, res) => {
   }
 });
 
+async function findActiveUserWithHierarchy(userId) {
+  const user = await User.findById(userId)
+    .populate("programmeId", "programmeCode name")
+    .populate("organizationId", "organizationCode name")
+    .populate("institutionId", "institutionCode name")
+    .populate("collegeId", "collegeCode name");
+
+  if (!user || !user.isActive || user.isDeleted) {
+    return null;
+  }
+  return user;
+}
+
 // GET /api/auth/me
 router.get("/me", requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId)
-      .populate("programmeId", "programmeCode name")
-      .populate("organizationId", "organizationCode name")
-      .populate("institutionId", "institutionCode name")
-      .populate("collegeId", "collegeCode name");
-
-    if (!user || !user.isActive || user.isDeleted) {
+    const user = await findActiveUserWithHierarchy(req.user.userId);
+    if (!user) {
       return res.status(401).json({ message: "User not found or inactive" });
     }
 
@@ -478,13 +486,8 @@ router.get("/me", requireAuth, async (req, res) => {
 // GET /api/auth/profile
 router.get("/profile", requireAuth, async (req, res) => {
   try {
-    const user = await User.findById(req.user.userId)
-      .populate("programmeId", "programmeCode name")
-      .populate("organizationId", "organizationCode name")
-      .populate("institutionId", "institutionCode name")
-      .populate("collegeId", "collegeCode name");
-
-    if (!user || !user.isActive || user.isDeleted) {
+    const user = await findActiveUserWithHierarchy(req.user.userId);
+    if (!user) {
       return res.status(401).json({ message: "User not found or inactive" });
     }
 

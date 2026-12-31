@@ -34,6 +34,15 @@ function matchesAllocGroup(alloc, grp) {
   );
 }
 
+function buildEdgePath(p1, h1, p2, h2) {
+  const x1 = p1.x + NODE_W;
+  const y1 = p1.y + h1 / 2;
+  const x2 = p2.x;
+  const y2 = p2.y + h2 / 2;
+  const cx = (x1 + x2) / 2;
+  return `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`;
+}
+
 async function adminFetchJson(url, options = {}, fallbackMsg = "Request failed") {
   const res = await fetch(url, options);
   const data = await res.json().catch(() => ({}));
@@ -659,11 +668,6 @@ function AdminGraph({ user, token, onNavigate }) {
 
       const h1 = nodeHeightsRef.current.get(fromKey) ?? NODE_H_DEFAULT;
       const h2 = nodeHeightsRef.current.get(toKey) ?? NODE_H_DEFAULT;
-      const x1 = p1.x + NODE_W;
-      const y1 = p1.y + h1 / 2;
-      const x2 = p2.x;
-      const y2 = p2.y + h2 / 2;
-      const cx = (x1 + x2) / 2;
 
       let active = false;
       if (highlight) {
@@ -684,7 +688,7 @@ function AdminGraph({ user, token, onNavigate }) {
 
       edgeList.push({
         key,
-        d: `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`,
+        d: buildEdgePath(p1, h1, p2, h2),
         active,
       });
     }
@@ -741,12 +745,7 @@ function AdminGraph({ user, token, onNavigate }) {
       if (!p1 || !p2) continue;
       const h1 = nodeHeightsRef.current.get(ep.fromKey) ?? NODE_H_DEFAULT;
       const h2 = nodeHeightsRef.current.get(ep.toKey) ?? NODE_H_DEFAULT;
-      const x1 = p1.x + NODE_W;
-      const y1 = p1.y + h1 / 2;
-      const x2 = p2.x;
-      const y2 = p2.y + h2 / 2;
-      const cx = (x1 + x2) / 2;
-      pathEl.setAttribute("d", `M ${x1} ${y1} C ${cx} ${y1}, ${cx} ${y2}, ${x2} ${y2}`);
+      pathEl.setAttribute("d", buildEdgePath(p1, h1, p2, h2));
     }
   }
 
@@ -1233,329 +1232,126 @@ function AdminGraph({ user, token, onNavigate }) {
                 ))}
               </svg>
 
-              {view.organizations.map((o) => {
-                const pos = getNodePos(`org:${o.id}`);
-                if (!pos) return null;
-                const lit = !highlight || highlight.orgIds.has(o.id);
-                const isExp = Boolean(expandedNodes[`org:${o.id}`]);
-                return (
-                  <div
-                    key={o.id}
-                    ref={setNodeRef(`org:${o.id}`)}
-                    className={`ag-node ag-org ${selection?.type === "org" && selection.id === o.id ? "selected" : ""} ${!lit ? "dim" : ""}`}
-                    style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
-                    onPointerDown={(e) => handleNodePointerDown(e, `org:${o.id}`)}
-                    onPointerMove={handleNodePointerMove}
-                    onPointerUp={handleNodePointerUp}
-                  >
-                    <div className="ag-node-head">
-                      <span className="ag-node-badge">ORG • {o.code}</span>
-                      <div className="ag-node-actions">
-                        <button
-                          type="button"
-                          className="ag-open-btn"
-                          title="Open details"
-                          aria-label={`Open ${o.name} details`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectNode("org", o);
-                          }}
-                        >
-                          ↗
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-exp-btn"
-                          aria-label={`Toggle ${o.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(`org:${o.id}`);
-                          }}
-                        >
-                          {isExp ? "−" : "+"}
-                        </button>
+              {[
+                {
+                  type: "org",
+                  cls: "ag-org",
+                  items: view.organizations,
+                  hlSet: highlight?.orgIds,
+                  badge: (o) => `ORG • ${o.code}`,
+                  title: (o) => o.name,
+                  expandable: true,
+                },
+                {
+                  type: "inst",
+                  cls: "ag-inst",
+                  items: view.institutions,
+                  hlSet: highlight?.instIds,
+                  badge: (i) => `INST • ${i.code}`,
+                  title: (i) => i.name,
+                  expandable: true,
+                },
+                {
+                  type: "college",
+                  cls: "ag-college",
+                  items: view.colleges,
+                  hlSet: highlight?.collegeIds,
+                  badge: (c) => `COLLEGE • ${c.code}`,
+                  title: (c) => c.name,
+                  expandable: true,
+                },
+                {
+                  type: "prog",
+                  cls: "ag-prog",
+                  items: view.programmes,
+                  hlSet: highlight?.progIds,
+                  badge: (p) => `PROG • ${p.code}`,
+                  title: (p) => p.name,
+                  expandable: true,
+                },
+                {
+                  type: "off",
+                  cls: "ag-off",
+                  items: view.offerings,
+                  hlSet: highlight?.offIds,
+                  badge: (o) => `${o.subjectCode} · SEM ${o.semester}`,
+                  title: (o) => o.subjectName,
+                  expandable: true,
+                },
+                {
+                  type: "teacher",
+                  cls: "ag-teacher",
+                  items: view.teachers,
+                  hlSet: highlight?.teacherIds,
+                  badge: (t) => `FACULTY • ${t.sapId}`,
+                  title: (t) => t.name,
+                  expandable: true,
+                },
+                {
+                  type: "group",
+                  cls: "ag-group",
+                  items: view.groups,
+                  hlSet: highlight?.groupKeys,
+                  badge: (g) => `DIV ${g.division} • ${g.batch}`,
+                  title: (g) => `${g.students.length} Student(s)`,
+                  label: (g) => `Div ${g.division}`,
+                  expandable: false,
+                },
+              ].flatMap(({ type, cls, items, hlSet, badge, title, label, expandable }) =>
+                items.map((item) => {
+                  const id = type === "group" ? item.key : item.id;
+                  const nodeKey = `${type}:${id}`;
+                  const pos = getNodePos(nodeKey);
+                  if (!pos) return null;
+                  const lit = !highlight || hlSet.has(id);
+                  const isExp = Boolean(expandedNodes[nodeKey]);
+                  const titleText = title(item);
+                  const ariaTarget = label ? label(item) : titleText;
+                  return (
+                    <div
+                      key={id}
+                      ref={setNodeRef(nodeKey)}
+                      className={`ag-node ${cls} ${selection?.type === type && selection.id === id ? "selected" : ""} ${!lit ? "dim" : ""}`}
+                      style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
+                      onPointerDown={(e) => handleNodePointerDown(e, nodeKey)}
+                      onPointerMove={handleNodePointerMove}
+                      onPointerUp={handleNodePointerUp}
+                    >
+                      <div className="ag-node-head">
+                        <span className="ag-node-badge">{badge(item)}</span>
+                        <div className="ag-node-actions">
+                          <button
+                            type="button"
+                            className="ag-open-btn"
+                            title="Open details"
+                            aria-label={`Open ${ariaTarget} details`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              selectNode(type, item);
+                            }}
+                          >
+                            ↗
+                          </button>
+                          {expandable && (
+                            <button
+                              type="button"
+                              className="ag-exp-btn"
+                              aria-label={`Toggle ${ariaTarget}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                toggleExpand(nodeKey);
+                              }}
+                            >
+                              {isExp ? "−" : "+"}
+                            </button>
+                          )}
+                        </div>
                       </div>
+                      <strong>{titleText}</strong>
                     </div>
-                    <strong>{o.name}</strong>
-                  </div>
-                );
-              })}
-
-              {view.institutions.map((i) => {
-                const pos = getNodePos(`inst:${i.id}`);
-                if (!pos) return null;
-                const lit = !highlight || highlight.instIds.has(i.id);
-                const isExp = Boolean(expandedNodes[`inst:${i.id}`]);
-                return (
-                  <div
-                    key={i.id}
-                    ref={setNodeRef(`inst:${i.id}`)}
-                    className={`ag-node ag-inst ${selection?.type === "inst" && selection.id === i.id ? "selected" : ""} ${!lit ? "dim" : ""}`}
-                    style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
-                    onPointerDown={(e) => handleNodePointerDown(e, `inst:${i.id}`)}
-                    onPointerMove={handleNodePointerMove}
-                    onPointerUp={handleNodePointerUp}
-                  >
-                    <div className="ag-node-head">
-                      <span className="ag-node-badge">INST • {i.code}</span>
-                      <div className="ag-node-actions">
-                        <button
-                          type="button"
-                          className="ag-open-btn"
-                          title="Open details"
-                          aria-label={`Open ${i.name} details`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectNode("inst", i);
-                          }}
-                        >
-                          ↗
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-exp-btn"
-                          aria-label={`Toggle ${i.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(`inst:${i.id}`);
-                          }}
-                        >
-                          {isExp ? "−" : "+"}
-                        </button>
-                      </div>
-                    </div>
-                    <strong>{i.name}</strong>
-                  </div>
-                );
-              })}
-
-              {view.colleges.map((c) => {
-                const pos = getNodePos(`college:${c.id}`);
-                if (!pos) return null;
-                const lit = !highlight || highlight.collegeIds.has(c.id);
-                const isExp = Boolean(expandedNodes[`college:${c.id}`]);
-                return (
-                  <div
-                    key={c.id}
-                    ref={setNodeRef(`college:${c.id}`)}
-                    className={`ag-node ag-college ${selection?.type === "college" && selection.id === c.id ? "selected" : ""} ${!lit ? "dim" : ""}`}
-                    style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
-                    onPointerDown={(e) => handleNodePointerDown(e, `college:${c.id}`)}
-                    onPointerMove={handleNodePointerMove}
-                    onPointerUp={handleNodePointerUp}
-                  >
-                    <div className="ag-node-head">
-                      <span className="ag-node-badge">COLLEGE • {c.code}</span>
-                      <div className="ag-node-actions">
-                        <button
-                          type="button"
-                          className="ag-open-btn"
-                          title="Open details"
-                          aria-label={`Open ${c.name} details`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectNode("college", c);
-                          }}
-                        >
-                          ↗
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-exp-btn"
-                          aria-label={`Toggle ${c.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(`college:${c.id}`);
-                          }}
-                        >
-                          {isExp ? "−" : "+"}
-                        </button>
-                      </div>
-                    </div>
-                    <strong>{c.name}</strong>
-                  </div>
-                );
-              })}
-
-              {view.programmes.map((p) => {
-                const pos = getNodePos(`prog:${p.id}`);
-                if (!pos) return null;
-                const lit = !highlight || highlight.progIds.has(p.id);
-                const isExp = Boolean(expandedNodes[`prog:${p.id}`]);
-                return (
-                  <div
-                    key={p.id}
-                    ref={setNodeRef(`prog:${p.id}`)}
-                    className={`ag-node ag-prog ${selection?.type === "prog" && selection.id === p.id ? "selected" : ""} ${!lit ? "dim" : ""}`}
-                    style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
-                    onPointerDown={(e) => handleNodePointerDown(e, `prog:${p.id}`)}
-                    onPointerMove={handleNodePointerMove}
-                    onPointerUp={handleNodePointerUp}
-                  >
-                    <div className="ag-node-head">
-                      <span className="ag-node-badge">PROG • {p.code}</span>
-                      <div className="ag-node-actions">
-                        <button
-                          type="button"
-                          className="ag-open-btn"
-                          title="Open details"
-                          aria-label={`Open ${p.name} details`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectNode("prog", p);
-                          }}
-                        >
-                          ↗
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-exp-btn"
-                          aria-label={`Toggle ${p.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(`prog:${p.id}`);
-                          }}
-                        >
-                          {isExp ? "−" : "+"}
-                        </button>
-                      </div>
-                    </div>
-                    <strong>{p.name}</strong>
-                  </div>
-                );
-              })}
-
-              {view.offerings.map((o) => {
-                const pos = getNodePos(`off:${o.id}`);
-                if (!pos) return null;
-                const lit = !highlight || highlight.offIds.has(o.id);
-                const isExp = Boolean(expandedNodes[`off:${o.id}`]);
-                return (
-                  <div
-                    key={o.id}
-                    ref={setNodeRef(`off:${o.id}`)}
-                    className={`ag-node ag-off ${selection?.type === "off" && selection.id === o.id ? "selected" : ""} ${!lit ? "dim" : ""}`}
-                    style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
-                    onPointerDown={(e) => handleNodePointerDown(e, `off:${o.id}`)}
-                    onPointerMove={handleNodePointerMove}
-                    onPointerUp={handleNodePointerUp}
-                  >
-                    <div className="ag-node-head">
-                      <span className="ag-node-badge">{o.subjectCode} · SEM {o.semester}</span>
-                      <div className="ag-node-actions">
-                        <button
-                          type="button"
-                          className="ag-open-btn"
-                          title="Open details"
-                          aria-label={`Open ${o.subjectName} details`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectNode("off", o);
-                          }}
-                        >
-                          ↗
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-exp-btn"
-                          aria-label={`Toggle ${o.subjectName}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(`off:${o.id}`);
-                          }}
-                        >
-                          {isExp ? "−" : "+"}
-                        </button>
-                      </div>
-                    </div>
-                    <strong>{o.subjectName}</strong>
-                  </div>
-                );
-              })}
-
-              {view.teachers.map((t) => {
-                const pos = getNodePos(`teacher:${t.id}`);
-                if (!pos) return null;
-                const lit = !highlight || highlight.teacherIds.has(t.id);
-                const isExp = Boolean(expandedNodes[`teacher:${t.id}`]);
-                return (
-                  <div
-                    key={t.id}
-                    ref={setNodeRef(`teacher:${t.id}`)}
-                    className={`ag-node ag-teacher ${selection?.type === "teacher" && selection.id === t.id ? "selected" : ""} ${!lit ? "dim" : ""}`}
-                    style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
-                    onPointerDown={(e) => handleNodePointerDown(e, `teacher:${t.id}`)}
-                    onPointerMove={handleNodePointerMove}
-                    onPointerUp={handleNodePointerUp}
-                  >
-                    <div className="ag-node-head">
-                      <span className="ag-node-badge">FACULTY • {t.sapId}</span>
-                      <div className="ag-node-actions">
-                        <button
-                          type="button"
-                          className="ag-open-btn"
-                          title="Open details"
-                          aria-label={`Open ${t.name} details`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectNode("teacher", t);
-                          }}
-                        >
-                          ↗
-                        </button>
-                        <button
-                          type="button"
-                          className="ag-exp-btn"
-                          aria-label={`Toggle ${t.name}`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            toggleExpand(`teacher:${t.id}`);
-                          }}
-                        >
-                          {isExp ? "−" : "+"}
-                        </button>
-                      </div>
-                    </div>
-                    <strong>{t.name}</strong>
-                  </div>
-                );
-              })}
-
-              {view.groups.map((g) => {
-                const pos = getNodePos(`group:${g.key}`);
-                if (!pos) return null;
-                const lit = !highlight || highlight.groupKeys.has(g.key);
-                return (
-                  <div
-                    key={g.key}
-                    ref={setNodeRef(`group:${g.key}`)}
-                    className={`ag-node ag-group ${selection?.type === "group" && selection.id === g.key ? "selected" : ""} ${!lit ? "dim" : ""}`}
-                    style={{ left: `${pos.x}px`, top: `${pos.y}px`, width: `${NODE_W}px` }}
-                    onPointerDown={(e) => handleNodePointerDown(e, `group:${g.key}`)}
-                    onPointerMove={handleNodePointerMove}
-                    onPointerUp={handleNodePointerUp}
-                  >
-                    <div className="ag-node-head">
-                      <span className="ag-node-badge">DIV {g.division} • {g.batch}</span>
-                      <div className="ag-node-actions">
-                        <button
-                          type="button"
-                          className="ag-open-btn"
-                          title="Open details"
-                          aria-label={`Open Div ${g.division} details`}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            selectNode("group", g);
-                          }}
-                        >
-                          ↗
-                        </button>
-                      </div>
-                    </div>
-                    <strong>{g.students.length} Student(s)</strong>
-                  </div>
-                );
-              })}
+                  );
+                })
+              )}
             </div>
             </div>
           )}
