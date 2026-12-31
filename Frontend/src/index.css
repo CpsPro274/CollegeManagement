@@ -1,14 +1,21 @@
 :root {
   color-scheme: light;
+  --primary: #0057d2;
+  --primary-deep: #0040b0;
+  --on-primary: #ffffff;
+  --navy: #022879;
+  --sky: #6bc0ff;
+
   --bg-page: #ffffff;
   --bg-card: #ffffff;
   --bg-chrome: #f5f6f7;
   --bg-subtle: #eaecee;
   --bg-input: #ffffff;
   --bg-lavender: #f7f4ff;
-  --login-grad: linear-gradient(135deg, #ffffff 0%, #ebf8ff 100%);
+  --login-grad: linear-gradient(135deg, #022879 0%, #0040b0 55%, #0057d2 100%);
 
   --ink-heading: #000000;
+  --ink-lead: #3c3c3c;
   --text-primary: #223548;
   --text-secondary: #354a5f;
   --text-muted: #475e75;
@@ -22,8 +29,10 @@
   --border: #d5dbe0;
   --border-strong: #475e75;
   --shadow-card: none;
-  --shadow-lg: 0 8px 24px rgba(34, 53, 72, 0.12);
+  --shadow-lg: none;
 
+  --radius-none: 0px;
+  --radius-sm: 4px;
   --radius-control: 8px;
   --radius-card: 12px;
 
@@ -50,10 +59,11 @@
   --red-border: #f5b3b3;
   --red-pill: #ffe0e0;
   --red-text: #bb0000;
-  --red-bar: #f43f5e;
+  --red-bar: #bb0000;
 
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, sans-serif;
+  font-family: "72 Brand Variable", "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
   line-height: 1.5;
+  letter-spacing: 0;
   color: var(--text-primary);
   background-color: var(--bg-page);
   font-synthesis: none;
@@ -64,15 +74,22 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --primary: #6bc0ff;
+  --primary-deep: #38a8ff;
+  --on-primary: #0f1c2e;
+  --navy: #022879;
+  --sky: #6bc0ff;
+
   --bg-page: #0f1c2e;
   --bg-card: #16263b;
   --bg-chrome: #1b2d45;
   --bg-subtle: #1e334d;
   --bg-input: #0f1c2e;
   --bg-lavender: #222645;
-  --login-grad: linear-gradient(135deg, #0f1c2e 0%, #16263b 100%);
+  --login-grad: linear-gradient(135deg, #02143d 0%, #0f1c2e 60%, #16263b 100%);
 
-  --ink-heading: #f5f6f7;
+  --ink-heading: #ffffff;
+  --ink-lead: #e2e8f0;
   --text-primary: #f5f6f7;
   --text-secondary: #d5dbe0;
   --text-muted: #9db0c4;
@@ -86,7 +103,7 @@
   --border: #2a3f59;
   --border-strong: #5b7691;
   --shadow-card: none;
-  --shadow-lg: 0 12px 32px rgba(0, 0, 0, 0.42);
+  --shadow-lg: none;
 
   --accent: #6bc0ff;
   --accent-hover: #38a8ff;

@@ -54,19 +54,21 @@
 }
 
 .logout-btn {
-  padding: 8px 16px;
-  border: 1px solid var(--border);
+  padding: 8px 12px;
+  border: 1px solid var(--border-strong);
   border-radius: 8px;
   background: var(--bg-card);
-  color: var(--text-primary);
-  font-size: 0.86rem;
-  font-weight: 600;
+  color: var(--primary-deep);
+  font-size: 16px;
+  font-weight: 500;
+  line-height: 17.6px;
+  letter-spacing: 0;
   cursor: pointer;
   white-space: nowrap;
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
 .logout-btn:hover {
-  border-color: var(--border-strong);
-  background: var(--bg-subtle);
+  border-color: var(--accent);
+  background: var(--bg-chrome);
 }
