@@ -61,3 +61,6 @@ desktop.ini
 /blob-report/
 /playwright/.cache/
 /playwright/.auth/
+
+
+*.txt

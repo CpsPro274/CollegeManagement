@@ -3179,7 +3179,7 @@ function ReadOnlyFields({ tab, item, lookups }) {
             <span>{k}</span>
             <strong>{v}</strong>
           </div>
-        ))}
+        ))}   
       </div>
       {records.length > 0 && (
         <div className="attendance-records-editor">
